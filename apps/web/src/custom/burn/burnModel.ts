@@ -27,48 +27,6 @@ const scaleParts = (parts: TokenParts, by: number): TokenParts => ({
   output: parts.output * by,
 });
 
-/** Speeds are tokens a second, re-reads included. Taken from three weeks of Will's own sessions. */
-export const LEVELS = [
-  { from: 0, meaning: "Barely ticking over" },
-  { from: 1_000, meaning: "Light: small edits, short chat" },
-  { from: 2_500, meaning: "Easy: one chat, no helpers" },
-  { from: 4_500, meaning: "Normal: one long chat" },
-  { from: 6_500, meaning: "Brisk: one chat working hard" },
-  { from: 9_000, meaning: "Like 1 or 2 sub-agents" },
-  { from: 15_000, meaning: "Like 3 to 5 sub-agents" },
-  { from: 30_000, meaning: "Like 6 to 10 sub-agents" },
-  { from: 55_000, meaning: "Like 11 to 20 sub-agents" },
-  { from: 100_000, meaning: "Like 20 to 30 sub-agents: frying it" },
-] as const;
-
-const TOP_LEVEL_SPAN = 60_000;
-
-export interface BurnLevel {
-  readonly level: number;
-  /** How far through the level, 0 to 1. */
-  readonly position: number;
-  readonly from: number;
-  /** The speed that starts the next level, or null at the top. */
-  readonly to: number | null;
-}
-
-export function burnLevel(rate: number): BurnLevel {
-  let index = LEVELS.length - 1;
-  while (index > 0 && rate < LEVELS[index]!.from) index -= 1;
-  const from = LEVELS[index]!.from;
-  const to = LEVELS[index + 1]?.from ?? null;
-  const span = to === null ? TOP_LEVEL_SPAN : to - from;
-  return {
-    level: index + 1,
-    position: Math.min(1, Math.max(0, (rate - from) / span)),
-    from,
-    to,
-  };
-}
-
-/** Green at level 1 through to red at level 10. */
-export const levelColor = (level: number) => `oklch(0.7 0.17 ${145 - (level - 1) * 13})`;
-
 export interface RequestUsage {
   readonly inputTokens?: number | undefined;
   readonly cachedInputTokens?: number | undefined;
@@ -115,24 +73,43 @@ export function burnRate(
     const event = events[index]!;
     if (event.at > now - RATE_WINDOW_MS) sum = addParts(sum, event);
   }
-  const window = Math.min(RATE_WINDOW_MS, Math.max(MIN_RATE_WINDOW_MS, now - startedAt));
+  const age = now - startedAt;
+  const window =
+    age < 0 ? RATE_WINDOW_MS : Math.min(RATE_WINDOW_MS, Math.max(MIN_RATE_WINDOW_MS, age));
   return scaleParts(sum, 1000 / window);
 }
 
 const MIN_CHART_MS = 3 * 60_000;
 
-/** The dial's own two-minute average at points through the history, so the line ends at the dial. */
-export function rateHistory(events: ReadonlyArray<TokenEvent>, now: number, points = 40) {
-  const first = events.reduce((earliest, event) => Math.min(earliest, event.at), now);
+/** One agent's tokens. A new agent's speed is averaged over less time, so its start is needed. */
+export interface TokenSource {
+  readonly startedAt: number;
+  readonly events: ReadonlyArray<TokenEvent>;
+}
+
+/** The speeds shown beside the chats, added up at points through the history. */
+export function rateHistory(sources: ReadonlyArray<TokenSource>, now: number, points = 40) {
+  const first = sources.reduce(
+    (earliest, { events }) => events.reduce((least, event) => Math.min(least, event.at), earliest),
+    now,
+  );
   const span = Math.min(HISTORY_MS, Math.max(MIN_CHART_MS, now - first));
   const start = now - span;
-  const rates = Array.from({ length: points }, (_, index) =>
-    burnRate(
-      events.filter((event) => event.at <= start + (span * index) / (points - 1)),
-      first,
-      start + (span * index) / (points - 1),
-    ),
-  );
+  const rates = Array.from({ length: points }, (_, index) => {
+    const at = start + (span * index) / (points - 1);
+    return sources.reduce(
+      (sum, { events, startedAt }) =>
+        addParts(
+          sum,
+          burnRate(
+            events.filter((event) => event.at <= at),
+            startedAt,
+            at,
+          ),
+        ),
+      NO_TOKENS,
+    );
+  });
   return { span, rates };
 }
 

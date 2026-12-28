@@ -4,7 +4,6 @@ import { useState } from "react";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 
-import { PARTS } from "./BurnDial";
 import {
   addParts,
   formatShare,
@@ -13,20 +12,29 @@ import {
   PART_KEYS,
   type PartKey,
   rateHistory,
-  type TokenEvent,
+  type TokenSource,
   totalOf,
 } from "./burnModel";
 import type { BurnAgent } from "./burnStore";
+
+const PARTS: Record<PartKey, { readonly label: string; readonly color: string }> = {
+  reread: { label: "Re-read", color: "oklch(0.65 0.13 255)" },
+  input: { label: "New input", color: "oklch(0.76 0.14 75)" },
+  output: { label: "Output", color: "oklch(0.65 0.18 320)" },
+};
 
 const CHART_HEIGHT = 72;
 const LABEL_HEIGHT = 13;
 /** Points on each side that a label covers. */
 const LABEL_REACH = 6;
 
-function BurnChart(props: { readonly history: ReadonlyArray<TokenEvent>; readonly now: number }) {
+export function BurnChart(props: {
+  readonly history: ReadonlyArray<TokenSource>;
+  readonly now: number;
+}) {
   const [hidden, setHidden] = useState<ReadonlySet<PartKey>>(new Set());
   const { span, rates } = rateHistory(props.history, props.now);
-  const sum = props.history.reduce(addParts, NO_TOKENS);
+  const sum = props.history.flatMap(({ events }) => events).reduce(addParts, NO_TOKENS);
   const total = totalOf(sum);
   if (total === 0) {
     return <p className="text-2xs text-muted-foreground">No tokens counted yet.</p>;
@@ -166,9 +174,8 @@ function AgentRow({ agent }: { readonly agent: BurnAgent }) {
 }
 
 export function BurnDetails(props: {
-  readonly history: ReadonlyArray<TokenEvent>;
+  readonly history: ReadonlyArray<TokenSource>;
   readonly agents: ReadonlyArray<BurnAgent>;
-  readonly agentsLabel: string;
   readonly now: number;
 }) {
   return (
@@ -176,7 +183,7 @@ export function BurnDetails(props: {
       <BurnChart history={props.history} now={props.now} />
       <div>
         <div className="mb-0.5 flex justify-between text-3xs text-muted-foreground">
-          <span>{props.agentsLabel}</span>
+          <span>Agents</span>
           <span>Speed and tokens used</span>
         </div>
         <ul className="max-h-48 space-y-0.5 overflow-y-auto">

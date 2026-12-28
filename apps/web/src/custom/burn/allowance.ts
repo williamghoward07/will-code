@@ -1,5 +1,6 @@
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
 import { type EnvironmentId, USAGE_CONTRACT_VERSION, UsageDay } from "@t3tools/contracts";
+import { type LimitPace, paceOf, paceRemainingPercent } from "@t3tools/shared/usageLimits";
 import { mergeUsage } from "@t3tools/shared/usageMerge";
 
 import { appAtomRegistry } from "../../rpc/atomRegistry";
@@ -22,40 +23,32 @@ export interface AllowanceWindow {
   readonly usedPercent: number;
   readonly resetsAt: number | null;
   readonly startsAt: number | null;
+  /** How much of its time has gone, 0 to 100. */
+  readonly timeGone: number | null;
+  readonly pace: LimitPace | null;
 }
 
-export interface TimeLeft {
-  readonly kind: WindowKind;
-  /** When the allowance runs out at this speed, or null when it resets first. */
-  readonly ms: number | null;
-  readonly resetsAt: number | null;
+export interface Limits {
+  readonly windows: ReadonlyArray<AllowanceWindow>;
+  /** The one that runs out before it resets at this speed, soonest first, if any does. */
+  readonly runsOut: { readonly kind: WindowKind; readonly ms: number } | null;
 }
 
-/** The allowance that runs out first at this speed. */
-function timeLeft(
+function soonestOut(
   windows: ReadonlyArray<AllowanceWindow>,
   tokensOf: (kind: WindowKind) => number,
   rate: number,
   now: number,
-): TimeLeft | null {
-  if (rate <= 0 || windows.length === 0) return null;
-  const all = windows.map((window): TimeLeft & { readonly runsOut: number } => {
-    const runsOut = ((tokensOf(window.kind) * (1 - window.usedPercent / 100)) / rate) * 1000;
-    const outlasts = window.resetsAt !== null && now + runsOut >= window.resetsAt;
-    return {
-      kind: window.kind,
-      ms: outlasts ? null : runsOut,
-      resetsAt: window.resetsAt,
-      runsOut,
-    };
+): Limits["runsOut"] {
+  if (rate <= 0) return null;
+  const running = windows.flatMap(({ kind, usedPercent, resetsAt }) => {
+    const ms = ((tokensOf(kind) * (1 - usedPercent / 100)) / rate) * 1000;
+    return resetsAt !== null && now + ms >= resetsAt ? [] : [{ kind, ms }];
   });
-  const first = all.toSorted(
-    (a, b) => (a.ms ?? Infinity) - (b.ms ?? Infinity) || a.runsOut - b.runsOut,
-  )[0]!;
-  return { kind: first.kind, ms: first.ms, resetsAt: first.resetsAt };
+  return running.toSorted((a, b) => a.ms - b.ms)[0] ?? null;
 }
 
-function readWindows(environmentId: EnvironmentId): ReadonlyArray<AllowanceWindow> {
+function readWindows(environmentId: EnvironmentId, now: number): ReadonlyArray<AllowanceWindow> {
   const providers = appAtomRegistry.get(serverEnvironment.providersValueAtom(environmentId)) ?? [];
   const limits = providers.find(
     (provider) => provider.driver === "claudeAgent" && provider.usageLimits?.windows.length,
@@ -66,12 +59,15 @@ function readWindows(environmentId: EnvironmentId): ReadonlyArray<AllowanceWindo
     }
     const resetsAt = window.resetsAt ? Date.parse(window.resetsAt) : null;
     const minutes = window.windowDurationMins;
+    const timeLeft = paceRemainingPercent(window, now);
     return [
       {
         kind: window.kind,
         usedPercent: window.usedPercent,
         resetsAt,
         startsAt: resetsAt !== null && minutes ? resetsAt - minutes * 60_000 : null,
+        timeGone: timeLeft === null ? null : 100 - timeLeft,
+        pace: paceOf(window, now),
       },
     ];
   });
@@ -123,9 +119,10 @@ export function createAllowance() {
   const tokensOf = (kind: WindowKind) => measured.get(kind) ?? TYPICAL_TOKENS[kind];
 
   return {
-    sessionTokens: () => tokensOf("session"),
-    timeLeft: (environmentId: EnvironmentId, rate: number, now: number) =>
-      timeLeft(readWindows(environmentId), tokensOf, rate, now),
+    limits: (environmentId: EnvironmentId, rate: number, now: number): Limits => {
+      const windows = readWindows(environmentId, now);
+      return { windows, runsOut: soonestOut(windows, tokensOf, rate, now) };
+    },
     measure: async (
       environmentId: EnvironmentId,
       environmentIds: ReadonlyArray<EnvironmentId>,
@@ -133,7 +130,7 @@ export function createAllowance() {
     ) => {
       if (now - measuredAt < MEASURE_EVERY_MS) return;
       measuredAt = now;
-      for (const window of readWindows(environmentId)) {
+      for (const window of readWindows(environmentId, now)) {
         if (window.startsAt === null || window.usedPercent < MEASURE_FROM_PERCENT) continue;
         const tokens = await tokensSince(environmentIds, window.startsAt, now);
         const full = fullAllowance(tokens, window.usedPercent, TYPICAL_TOKENS[window.kind]);
