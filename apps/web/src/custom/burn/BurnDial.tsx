@@ -26,9 +26,9 @@ const BOX_WIDTH = 104;
 const WHEEL = [
   { x: 0, scale: 1, opacity: 1 },
   { x: 67, scale: 0.8, opacity: 0.6 },
-  { x: 85, scale: 0.58, opacity: 0.35 },
-  { x: 97, scale: 0.42, opacity: 0.18 },
-  { x: 104, scale: 0.3, opacity: 0 },
+  { x: 82, scale: 0.58, opacity: 0.35 },
+  { x: 90, scale: 0.42, opacity: 0.18 },
+  { x: 95, scale: 0.3, opacity: 0 },
 ] as const;
 const SLIDE = "duration-500 ease-out motion-reduce:transition-none";
 

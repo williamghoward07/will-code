@@ -119,19 +119,21 @@ export function burnRate(
   return scaleParts(sum, 1000 / window);
 }
 
-export function bucketHistory(
-  events: ReadonlyArray<TokenEvent>,
-  now: number,
-  buckets = 30,
-): ReadonlyArray<TokenParts> {
-  const size = HISTORY_MS / buckets;
-  const start = now - HISTORY_MS;
-  const result: Array<TokenParts> = Array.from({ length: buckets }, () => NO_TOKENS);
-  for (const event of events) {
-    const index = Math.min(buckets - 1, Math.floor((event.at - start) / size));
-    if (index >= 0) result[index] = addParts(result[index]!, event);
-  }
-  return result;
+const MIN_CHART_MS = 3 * 60_000;
+
+/** The dial's own two-minute average at points through the history, so the line ends at the dial. */
+export function rateHistory(events: ReadonlyArray<TokenEvent>, now: number, points = 40) {
+  const first = events.reduce((earliest, event) => Math.min(earliest, event.at), now);
+  const span = Math.min(HISTORY_MS, Math.max(MIN_CHART_MS, now - first));
+  const start = now - span;
+  const rates = Array.from({ length: points }, (_, index) =>
+    burnRate(
+      events.filter((event) => event.at <= start + (span * index) / (points - 1)),
+      first,
+      start + (span * index) / (points - 1),
+    ),
+  );
+  return { span, rates };
 }
 
 export interface TaskStep {
@@ -140,37 +142,66 @@ export interface TaskStep {
   readonly status: "pending" | "running" | "completed";
 }
 
-export interface NestedStep extends TaskStep {
-  readonly depth: number;
+export interface StepPart {
+  readonly id: string;
+  readonly number: string | null;
+  readonly label: string;
+  readonly status: TaskStep["status"];
+  /** 0 to 1. */
+  readonly progress: number;
 }
 
-const stepNumber = (text: string) => /^\s*(\d+(?:\.\d+)*)[.):]?\s/.exec(text)?.[1] ?? null;
+export interface StepGroup extends StepPart {
+  readonly substeps: ReadonlyArray<StepPart>;
+}
 
-/** Agents send a flat list; "3.1" marks a substep of "3". */
-export function nestSteps(steps: ReadonlyArray<TaskStep>): ReadonlyArray<NestedStep> {
-  return steps.map((step) => ({
+const STATUS_PROGRESS = { pending: 0, running: 0.5, completed: 1 } as const;
+
+const average = (parts: ReadonlyArray<StepPart>) =>
+  parts.reduce((sum, part) => sum + part.progress, 0) / parts.length;
+
+function toPart(step: TaskStep): StepPart {
+  const match = /^\s*(\d+(?:\.\d+)*)[.):]?\s+(.+)$/s.exec(step.text);
+  return {
     id: step.id,
-    text: step.text,
+    number: match?.[1] ?? null,
+    label: match?.[2] ?? step.text,
     status: step.status,
-    depth: Math.min(2, (stepNumber(step.text)?.split(".").length ?? 1) - 1),
-  }));
+    progress: STATUS_PROGRESS[step.status],
+  };
 }
 
-/** Finished steps out of all steps, 0 to 1; one in progress counts half. Null without steps. */
-export function stepProgress(steps: ReadonlyArray<TaskStep>): number | null {
-  const numbers = steps.map((step) => stepNumber(step.text));
-  // A step with substeps is measured by them, or it would count twice.
-  const leaves = steps.filter((_, index) => {
-    const own = numbers[index];
-    return own == null || !numbers.some((other) => other?.startsWith(`${own}.`));
-  });
-  if (leaves.length === 0) return null;
-  const done = leaves.reduce(
-    (sum, step) => sum + (step.status === "completed" ? 1 : step.status === "running" ? 0.5 : 0),
-    0,
-  );
-  return done / leaves.length;
+/**
+ * Agents send a flat list in which "3.1" marks a substep of "3". A step with substeps is measured
+ * by them, however many run at once.
+ */
+export function groupSteps(steps: ReadonlyArray<TaskStep>): ReadonlyArray<StepGroup> {
+  const parts = steps.map(toPart);
+  const numbers = new Set(parts.map((part) => part.number));
+  const parentOf = (part: StepPart) => {
+    const top = part.number?.split(".")[0] ?? null;
+    return top !== part.number && numbers.has(top) ? top : null;
+  };
+  return parts
+    .filter((part) => parentOf(part) === null)
+    .map((part) => {
+      const substeps =
+        part.number === null ? [] : parts.filter((other) => parentOf(other) === part.number);
+      if (substeps.length === 0 || part.status === "completed") return { ...part, substeps };
+      const progress = average(substeps);
+      const started = part.status === "running" || progress > 0;
+      return {
+        ...part,
+        substeps,
+        progress,
+        status: progress === 1 ? "completed" : started ? "running" : "pending",
+      };
+    });
 }
+
+/** Every main step is an equal share of the whole. Null without steps. */
+export const stepProgress = (groups: ReadonlyArray<StepGroup>) =>
+  groups.length === 0 ? null : average(groups);
 
 export function formatTokens(tokens: number): string {
   if (tokens >= 9_950_000) return `${Math.round(tokens / 1_000_000)}M`;

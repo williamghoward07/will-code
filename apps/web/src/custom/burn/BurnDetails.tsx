@@ -7,12 +7,12 @@ import { cn } from "~/lib/utils";
 import { PARTS } from "./BurnDial";
 import {
   addParts,
-  bucketHistory,
   formatShare,
   formatTokens,
   NO_TOKENS,
   PART_KEYS,
   type PartKey,
+  rateHistory,
   type TokenEvent,
   totalOf,
 } from "./burnModel";
@@ -23,42 +23,40 @@ const LABEL_HEIGHT = 13;
 
 function BurnChart(props: { readonly history: ReadonlyArray<TokenEvent>; readonly now: number }) {
   const [hidden, setHidden] = useState<ReadonlySet<PartKey>>(new Set());
-  const buckets = bucketHistory(props.history, props.now);
-  const sum = buckets.reduce(addParts, NO_TOKENS);
+  const { span, rates } = rateHistory(props.history, props.now);
+  const sum = props.history.reduce(addParts, NO_TOKENS);
   const total = totalOf(sum);
   if (total === 0) {
     return <p className="text-2xs text-muted-foreground">No tokens counted yet.</p>;
   }
 
   const shown = PART_KEYS.filter((key) => !hidden.has(key));
-  const heights = buckets.map((bucket) => shown.reduce((height, key) => height + bucket[key], 0));
+  const heights = rates.map((bucket) => shown.reduce((height, key) => height + bucket[key], 0));
   const peak = Math.max(1, ...heights);
-  const x = (index: number) => (index / (buckets.length - 1)) * 100;
+  const x = (index: number) => (index / (rates.length - 1)) * 100;
   const y = (value: number) => CHART_HEIGHT * (1 - value / peak);
   const bands = shown.map((key, position) => {
     const below = shown.slice(0, position);
-    const base = buckets.map((bucket) =>
-      below.reduce((height, other) => height + bucket[other], 0),
-    );
-    const top = buckets.map((bucket, index) => base[index]! + bucket[key]);
+    const base = rates.map((bucket) => below.reduce((height, other) => height + bucket[other], 0));
+    const top = rates.map((bucket, index) => base[index]! + bucket[key]);
     const line = top.map((value, index) => `${x(index)},${y(value)}`);
     const floor = base.map((value, index) => `${x(index)},${y(value)}`).toReversed();
     // The label goes where the band is thickest, if it fits there at all.
-    const widest = buckets.reduce(
+    const widest = rates.reduce(
       (best, bucket, index) =>
-        index > 5 && index < buckets.length - 5 && bucket[key] > (buckets[best]?.[key] ?? 0)
+        index > 5 && index < rates.length - 5 && bucket[key] > (rates[best]?.[key] ?? 0)
           ? index
           : best,
-      Math.floor(buckets.length / 2),
+      Math.floor(rates.length / 2),
     );
-    const thickness = (buckets[widest]![key] / peak) * CHART_HEIGHT;
+    const thickness = (rates[widest]![key] / peak) * CHART_HEIGHT;
     return {
       key,
       area: `M${line.join("L")}L${floor.join("L")}Z`,
       line: `M${line.join("L")}`,
       label:
         thickness >= LABEL_HEIGHT
-          ? { left: x(widest), top: y(base[widest]! + buckets[widest]![key] / 2) }
+          ? { left: x(widest), top: y(base[widest]! + rates[widest]![key] / 2) }
           : null,
     };
   });
@@ -99,8 +97,8 @@ function BurnChart(props: { readonly history: ReadonlyArray<TokenEvent>; readonl
         )}
       </div>
       <div className="mt-0.5 flex justify-between text-3xs text-muted-foreground">
-        <span>30 min ago</span>
-        <span>peak {formatTokens(peak / 60)} t/s</span>
+        <span>{Math.round(span / 60_000)} min ago</span>
+        <span>peak {formatTokens(peak)} t/s</span>
         <span>now</span>
       </div>
       <div className="mt-1 flex flex-wrap gap-x-2.5 gap-y-0.5">

@@ -5,6 +5,7 @@ import type { EnvironmentThreadState } from "@t3tools/client-runtime/state/threa
 import {
   type EnvironmentId,
   isListedThreadLineage,
+  isProviderNativeSubagentThread,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
@@ -23,6 +24,7 @@ import {
   environmentThreadShells,
   environmentThreadStateAtom,
 } from "../../state/threads";
+import { serverEnvironment } from "../../state/server";
 import { createAllowance, type TimeLeft } from "./allowance";
 import {
   addedByReading,
@@ -30,8 +32,8 @@ import {
   burnRate,
   HISTORY_MS,
   NO_TOKENS,
-  type NestedStep,
-  nestSteps,
+  groupSteps,
+  type StepGroup,
   stepProgress,
   type TokenEvent,
   type TokenParts,
@@ -71,7 +73,7 @@ export interface Burn {
 }
 
 export interface ThreadBurn extends Burn {
-  readonly steps: ReadonlyArray<NestedStep>;
+  readonly steps: ReadonlyArray<StepGroup>;
   readonly progress: number | null;
 }
 
@@ -85,6 +87,7 @@ export interface BurnSnapshot {
 
 interface Meter {
   readonly id: string;
+  runId: string | null;
   name: string;
   running: boolean;
   estimated: boolean;
@@ -95,6 +98,15 @@ interface Meter {
   logTries: number;
   logRead: boolean;
   logFinished: boolean;
+  reading: Promise<void>;
+}
+
+/** A sub-agent with a thread of its own, which is tracked like any other. */
+interface Child {
+  readonly id: string;
+  readonly key: string;
+  readonly name: string;
+  readonly running: boolean;
 }
 
 interface Tracked {
@@ -105,7 +117,9 @@ interface Tracked {
   projection: Projection | null;
   main: Meter;
   readonly natives: Map<string, Meter>;
-  children: ReadonlyArray<{ readonly id: string; readonly key: string; readonly name: string }>;
+  /** The native agents of this task; `natives` keeps earlier tasks' too, for the receipt. */
+  shown: ReadonlySet<string>;
+  children: ReadonlyArray<Child>;
   lastReading: TokenParts | null;
   lastReadingAt: string | null;
   endedAt: number | null;
@@ -152,6 +166,15 @@ function isAtWork(shell: OrchestrationV2ThreadShell): boolean {
   return runtime !== null && (threadRuntimeIsActive(runtime) || runtime.status === "idle");
 }
 
+const isClaude = (driver: string | undefined) => driver === "claudeAgent";
+
+/**
+ * Claude's own sub-agents are counted from their logs, because their threads carry no tokens.
+ * Every other sub-agent's thread reports its own.
+ */
+const countsInOwnThread = (agent: OrchestrationV2Subagent) =>
+  agent.origin === "app_owned" || !isClaude(agent.driver);
+
 const newestRun = (projection: Projection) =>
   projection.runs.reduce<Projection["runs"][number] | null>(
     (newest, run) => (newest === null || run.ordinal > newest.ordinal ? run : newest),
@@ -162,6 +185,7 @@ function createMeter(id: string, name: string, startedAt: number): Meter {
   return {
     id,
     name,
+    runId: null,
     running: true,
     estimated: false,
     startedAt,
@@ -171,6 +195,7 @@ function createMeter(id: string, name: string, startedAt: number): Meter {
     logTries: 0,
     logRead: false,
     logFinished: false,
+    reading: Promise.resolve(),
   };
 }
 
@@ -189,6 +214,9 @@ function toAgent(meter: Meter, now: number): BurnAgent {
     total: totalOf(meter.total) > 0 ? meter.total : null,
   };
 }
+
+const shownMeters = (tracked: Tracked) =>
+  [...tracked.natives.values()].filter((meter) => tracked.shown.has(meter.id));
 
 const sumAgents = (agents: ReadonlyArray<BurnAgent>) => ({
   rate: agents.reduce((sum, agent) => addParts(sum, agent.rate), NO_TOKENS),
@@ -259,6 +287,7 @@ function startBurnTracking(): () => void {
     agent: {
       readonly id: string;
       readonly name: string;
+      readonly runId: string | null;
       readonly running: boolean;
       readonly startedAt: number;
       readonly path: string | null;
@@ -270,6 +299,7 @@ function startBurnTracking(): () => void {
       tracked.natives.set(agent.id, meter);
     }
     meter.name = agent.name;
+    meter.runId = agent.runId;
     // Woken again after finishing, its log can grow once more.
     if (agent.running && !meter.running) meter.logFinished = false;
     meter.running = agent.running;
@@ -280,11 +310,13 @@ function startBurnTracking(): () => void {
         path: agent.path,
       });
     }
+    if (meter.log === null) meter.estimated = true;
   };
 
   const syncAgents = (tracked: Tracked, projection: Projection) => {
     const runId = newestRun(projection)?.id ?? null;
-    const children: Array<Tracked["children"][number]> = [];
+    const children: Array<Child> = [];
+    const shown = new Set<string>();
     const session = projection.providerSessions.at(-1);
     const native = projection.providerThreads.find(
       (thread) => thread.id === projection.thread.activeProviderThreadId,
@@ -293,25 +325,28 @@ function startBurnTracking(): () => void {
       const running = isActiveAgent(agent.status);
       if (!running && agent.runId !== runId) continue;
       const name = agent.title ?? (agent.prompt.slice(0, 60) || "Sub-agent");
-      if (agent.origin === "app_owned") {
+      if (countsInOwnThread(agent)) {
         if (agent.childThreadId !== null) {
           children.push({
             id: agent.id,
             name,
+            running,
             key: scopedThreadKey(scopeThreadRef(tracked.environmentId, agent.childThreadId)),
           });
         }
         continue;
       }
       const startedAt = agent.startedAt ? DateTime.toEpochMillis(agent.startedAt) : Date.now();
-      const claude = agent.driver === "claudeAgent";
       if (agent.workflow && agent.workflow.agents.length > 0) {
-        const folder = claude ? agent.workflow.runHandles?.transcriptDir : undefined;
+        const folder = agent.workflow.runHandles?.transcriptDir;
         for (const member of agent.workflow.agents) {
           if (member.state === "queued" || member.cached) continue;
+          const id = `${agent.id}:${member.index}`;
+          shown.add(id);
           syncNativeAgent(tracked, {
-            id: `${agent.id}:${member.index}`,
+            id,
             name: member.label,
+            runId: agent.runId,
             running: running && member.state === "running",
             startedAt: member.startedAt ?? startedAt,
             path: folder && member.agentId ? `${folder}/agent-${member.agentId}.jsonl` : null,
@@ -319,18 +354,25 @@ function startBurnTracking(): () => void {
         }
         continue;
       }
+      shown.add(agent.id);
       syncNativeAgent(tracked, {
         id: agent.id,
         name,
+        runId: agent.runId,
         running,
         startedAt,
         path:
-          claude && session && native && agent.nativeTaskRef?.nativeId
+          session && native && agent.nativeTaskRef?.nativeId
             ? claudeSubagentLogPath(session.cwd, native, agent.nativeTaskRef.nativeId)
             : null,
       });
     }
     tracked.children = children;
+    tracked.shown = shown;
+    // A workflow's own row gives way to its agents' rows once those are known.
+    for (const meter of tracked.natives.values()) {
+      if (!shown.has(meter.id)) meter.running = false;
+    }
   };
 
   const observe = (tracked: Tracked, state: EnvironmentThreadState) => {
@@ -355,10 +397,9 @@ function startBurnTracking(): () => void {
           tokenUsage && (!newest || tokenUsage.updatedAt > newest.updatedAt) ? tokenUsage : newest,
         undefined,
       );
-      if (usage && usage.updatedAt !== tracked.lastReadingAt) {
-        const parts = usageParts(
-          usage.inputTokens === undefined ? { inputTokens: usage.usedTokens } : usage,
-        );
+      // Without input tokens it is the chat's size after compacting, not something used.
+      if (usage?.inputTokens !== undefined && usage.updatedAt !== tracked.lastReadingAt) {
+        const parts = usageParts(usage);
         const added = addedByReading(tracked.lastReading, parts);
         const at = Date.parse(usage.updatedAt);
         tracked.lastReading = parts;
@@ -377,40 +418,56 @@ function startBurnTracking(): () => void {
     tracked.stop?.();
     tracked.stop = null;
     if (!isListedThreadLineage(tracked.shell.lineage)) return;
+    // The chat can start again while this waits; that task's end then writes the receipt.
+    const isCurrent = () => !stopped && threads.get(tracked.key) === tracked;
     const projection =
       (await settledProjection(tracked.environmentId, tracked.threadId)) ?? tracked.projection;
     await readLogs([...tracked.natives.values()]);
-    if (stopped || tracked.endedAt === null || projection === null) return;
+    if (!isCurrent() || projection === null) return;
 
+    const runOf = new Map(projection.attempts.map((attempt) => [attempt.id, attempt.runId]));
     const own = turnTotals(projection.providerTurns);
-    const measured = sumAgents([...tracked.natives.values()].map((m) => toAgent(m, Date.now())));
-    const helpers = [...tracked.natives.values()].map((meter) => ({
-      name: meter.name,
-      tokens: totalOf(meter.total),
-    }));
-    let parts = addParts(own.main, measured.total);
-    let helperTokens = Math.max(own.helpers, totalOf(measured.total));
+    // The provider's own count and ours cover the same agents, so each task takes the larger.
+    const reported = new Map<string | null, number>();
+    const counted = new Map<string | null, number>();
+    const addTo = (sums: Map<string | null, number>, runId: string | null, tokens: number) =>
+      sums.set(runId, (sums.get(runId) ?? 0) + tokens);
+    for (const turn of projection.providerTurns) {
+      const runId = (turn.runAttemptId && runOf.get(turn.runAttemptId)) ?? null;
+      addTo(reported, runId, turnTotals([turn]).helpers);
+    }
+    const helpers: Array<{ readonly name: string; readonly tokens: number }> = [];
+    let parts = own.main;
+    let helperTokens = 0;
+    for (const meter of tracked.natives.values()) {
+      const tokens = totalOf(meter.total);
+      if (tokens === 0) continue;
+      parts = addParts(parts, meter.total);
+      addTo(counted, meter.runId, tokens);
+      helpers.push({ name: meter.name, tokens });
+    }
     for (const agent of projection.subagents) {
-      if (agent.origin !== "app_owned" || agent.childThreadId === null) continue;
+      if (!countsInOwnThread(agent) || agent.childThreadId === null) continue;
       const child = await settledProjection(tracked.environmentId, agent.childThreadId);
       if (child === null) continue;
       const used = turnTotals(child.providerTurns);
       const tokens = totalOf(used.main) + used.helpers;
       parts = addParts(parts, used.main);
-      helperTokens += tokens;
+      if (agent.origin === "app_owned") helperTokens += tokens;
+      else addTo(counted, agent.runId, tokens);
       helpers.push({ name: agent.title ?? "Sub-agent", tokens });
     }
-    if (stopped || tracked.endedAt === null) return;
+    for (const runId of new Set([...reported.keys(), ...counted.keys()])) {
+      helperTokens += Math.max(reported.get(runId) ?? 0, counted.get(runId) ?? 0);
+    }
+    if (!isCurrent()) return;
     const mainTokens = totalOf(own.main) || totalOf(tracked.main.total);
     if (mainTokens + helperTokens === 0) return;
 
     const run = newestRun(projection);
-    const attempts = new Set(
-      projection.attempts.flatMap((attempt) => (attempt.runId === run?.id ? [attempt.id] : [])),
-    );
     const last = turnTotals(
       projection.providerTurns.filter(
-        (turn) => turn.runAttemptId !== null && attempts.has(turn.runAttemptId),
+        (turn) => turn.runAttemptId !== null && runOf.get(turn.runAttemptId) === run?.id,
       ),
     );
     const receipts = withReceipt(appAtomRegistry.get(receiptsAtom), {
@@ -418,13 +475,16 @@ function startBurnTracking(): () => void {
       environmentId: tracked.environmentId,
       threadId: tracked.threadId,
       title: tracked.shell.title,
-      finishedAt: tracked.endedAt,
+      finishedAt: tracked.endedAt ?? Date.now(),
       tokens: mainTokens + helperTokens,
       lastTaskTokens: totalOf(last.main) + last.helpers,
       summary: receiptSummary({ parts, mainTokens, helperTokens, helpers }),
     });
     saveReceipts(receipts);
     appAtomRegistry.set(receiptsAtom, receipts);
+    // Only the counts are needed from here on.
+    tracked.projection = null;
+    for (const meter of tracked.natives.values()) meter.log = null;
   };
 
   const track = (environmentId: EnvironmentId, shell: OrchestrationV2ThreadShell) => {
@@ -440,8 +500,12 @@ function startBurnTracking(): () => void {
       threadId: shell.id,
       shell,
       projection: null,
-      main: createMeter("main", "Main chat", startedAt),
-      natives: new Map(),
+      main: {
+        ...createMeter("main", "Main chat", startedAt),
+        events: existing?.main.events ?? [],
+      },
+      natives: existing?.natives ?? new Map(),
+      shown: new Set(),
       children: [],
       lastReading: existing?.lastReading ?? null,
       lastReadingAt: existing?.lastReadingAt ?? null,
@@ -458,6 +522,11 @@ function startBurnTracking(): () => void {
     );
   };
 
+  const driverOf = (environmentId: EnvironmentId, shell: OrchestrationV2ThreadShell) =>
+    appAtomRegistry
+      .get(serverEnvironment.providersValueAtom(environmentId))
+      ?.find((provider) => provider.instanceId === shell.providerInstanceId)?.driver;
+
   const syncThreads = (
     environmentId: EnvironmentId,
     shells: ReadonlyArray<OrchestrationV2ThreadShell>,
@@ -466,6 +535,10 @@ function startBurnTracking(): () => void {
     let changed = false;
     for (const shell of shells) {
       if (!isAtWork(shell)) continue;
+      // Its parent counts it already.
+      if (isProviderNativeSubagentThread(shell) && isClaude(driverOf(environmentId, shell))) {
+        continue;
+      }
       const key = scopedThreadKey(scopeThreadRef(environmentId, shell.id));
       working.add(key);
       const tracked = threads.get(key);
@@ -489,31 +562,40 @@ function startBurnTracking(): () => void {
     schedulePublish();
   };
 
+  const readLog = async (meter: Meter) => {
+    if (meter.log === null || meter.logFinished) return;
+    const wasRunning = meter.running;
+    const events = await meter.log();
+    if (events === null) {
+      meter.logTries += 1;
+      if (meter.logTries < LOG_TRIES_BEFORE_ESTIMATE) return;
+      if (!meter.logRead) meter.estimated = true;
+      if (!wasRunning) meter.logFinished = true;
+      return;
+    }
+    if (!meter.logRead) {
+      // The real numbers replace whatever was estimated while the log was missing.
+      meter.logRead = true;
+      meter.estimated = false;
+      meter.total = NO_TOKENS;
+      meter.events = [];
+    }
+    meter.logTries = 0;
+    for (const event of events) {
+      // A forked agent's log opens with a copy of its parent's replies.
+      if (event.at >= meter.startedAt - 1000) record(meter, event);
+    }
+    if (!wasRunning) meter.logFinished = true;
+  };
+
   const readLogs = async (meters: ReadonlyArray<Meter>) => {
-    const queue = meters.filter((meter) => meter.log !== null && !meter.logFinished);
+    const queue = [...meters];
     const worker = async () => {
       for (let meter = queue.pop(); meter !== undefined; meter = queue.pop()) {
-        const wasRunning = meter.running;
-        const events = await meter.log!();
-        if (events === null) {
-          meter.logTries += 1;
-          if (!meter.logRead && meter.logTries >= LOG_TRIES_BEFORE_ESTIMATE) meter.estimated = true;
-          if (!wasRunning && meter.logTries >= LOG_TRIES_BEFORE_ESTIMATE) meter.logFinished = true;
-          continue;
-        }
-        if (!meter.logRead) {
-          // The real numbers replace whatever was estimated while the log was missing.
-          meter.logRead = true;
-          meter.estimated = false;
-          meter.total = NO_TOKENS;
-          meter.events = [];
-        }
-        meter.logTries = 0;
-        for (const event of events) {
-          // A forked agent's log opens with a copy of its parent's replies.
-          if (event.at >= meter.startedAt - 1000) record(meter, event);
-        }
-        if (!wasRunning) meter.logFinished = true;
+        const next = meter;
+        // One read at a time per log: each continues from where the last one stopped.
+        next.reading = next.reading.then(() => readLog(next));
+        await next.reading;
       }
     };
     await Promise.all(Array.from({ length: LOG_READS_AT_ONCE }, worker));
@@ -521,15 +603,14 @@ function startBurnTracking(): () => void {
 
   const agentsOf = (tracked: Tracked, now: number, seen: Set<string>): Array<BurnAgent> => {
     seen.add(tracked.key);
-    const agents = [toAgent(tracked.main, now)];
-    for (const meter of tracked.natives.values()) agents.push(toAgent(meter, now));
+    const agents = [tracked.main, ...shownMeters(tracked)].map((meter) => toAgent(meter, now));
     for (const child of tracked.children) {
       const thread = threads.get(child.key);
       if (thread === undefined || seen.has(child.key)) {
         agents.push({
           id: child.id,
           name: child.name,
-          running: false,
+          running: child.running,
           estimated: false,
           rate: NO_TOKENS,
           total: null,
@@ -580,23 +661,24 @@ function startBurnTracking(): () => void {
       const tasks = findLatestTaskList(tracked.projection);
       const run = tracked.projection ? newestRun(tracked.projection) : null;
       // A list the last task left behind says nothing about this one.
-      const steps =
-        tasks !== null && (tasks.reportedByRunId ?? tasks.runId) === run?.id ? tasks.steps : [];
+      const steps = groupSteps(
+        tasks !== null && (tasks.reportedByRunId ?? tasks.runId) === run?.id ? tasks.steps : [],
+      );
       snapshotThreads.set(tracked.key, {
         rate: sumAgents(agents).rate,
         runningAgents: helpersRunning(agents),
         agents,
         history: historyOf(tracked, new Set()),
-        steps: nestSteps(steps),
+        steps,
         progress: stepProgress(steps),
       });
 
-      const own = [tracked.main, ...tracked.natives.values()].map((meter) => toAgent(meter, now));
+      const own = [tracked.main, ...shownMeters(tracked)].map((meter) => toAgent(meter, now));
       const { rate, total } = sumAgents(own);
       const isChild = tracked.shell.lineage.relationshipToParent === "subagent";
       allRate = addParts(allRate, rate);
       allHelpers += helpersRunning(own) + (isChild ? 1 : 0);
-      if (tracked.projection?.providerSessions.at(-1)?.driver === "claudeAgent") {
+      if (isClaude(driverOf(tracked.environmentId, tracked.shell))) {
         claudeRate += totalOf(rate);
       }
       allAgents.push({

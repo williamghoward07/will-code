@@ -20,13 +20,13 @@ import {
 } from "./burnStore";
 
 function describeTimeLeft({ kind, ms, resetsAt }: TimeLeft): string {
-  const allowance = kind === "session" ? "5-hour allowance" : "weekly allowance";
-  if (ms !== null) return `At this speed your ${allowance} runs out in about ${formatLasting(ms)}`;
+  const allowance = kind === "session" ? "5-hour allowance" : "Weekly allowance";
+  if (ms !== null) return `${allowance} lasts ${formatLasting(ms)} at this speed`;
   const reset =
     resetsAt === null
       ? ""
       : new Date(resetsAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  return `At this speed your ${allowance} lasts past its ${reset} reset`;
+  return `${allowance} lasts past its ${reset} reset`;
 }
 
 function Fold(props: {

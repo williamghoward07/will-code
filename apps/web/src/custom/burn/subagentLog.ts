@@ -49,7 +49,7 @@ export function createLogParser() {
   };
 }
 
-/** Reads what was appended to a log since the last read. Returns null when it cannot be read. */
+/** Reads what was appended to a log since the last read. Returns null when nothing could be read. */
 export function createLogReader(input: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
@@ -97,7 +97,7 @@ export function createLogReader(input: {
         if (response.status !== 206) {
           await response.body?.cancel();
           url = null;
-          return null;
+          return events.length > 0 ? events : null;
         }
         const bytes = new Uint8Array(await response.arrayBuffer());
         const full = bytes.length === CHUNK_BYTES;
@@ -113,7 +113,7 @@ export function createLogReader(input: {
       }
     } catch {
       url = null;
-      return null;
+      return events.length > 0 ? events : null;
     }
   };
 }
