@@ -231,3 +231,26 @@ export function formatShare(share: number): string {
   if (share > 0 && share < 0.01) return "<1%";
   return `${Math.round(share * 100)}%`;
 }
+
+/** What a task's own sub-agents used, by the provider's count and by ours. */
+export interface HelperCounts {
+  reported: number;
+  counted: number;
+}
+
+/**
+ * One figure for each task, by when it began. The two counts cover the same agents, but an agent
+ * still going when the next task starts is reported there and counted where it began.
+ */
+export function helperTokensByTask(
+  tasks: ReadonlyMap<string, HelperCounts>,
+): Array<readonly [task: string, tokens: number]> {
+  let unreported = 0;
+  return [...tasks]
+    .toSorted(([a], [b]) => Number(a) - Number(b))
+    .map(([task, { reported, counted }]) => {
+      const late = Math.min(unreported, Math.max(0, reported - counted));
+      unreported += Math.max(0, counted - reported) - late;
+      return [task, Math.max(reported, counted) - late] as const;
+    });
+}

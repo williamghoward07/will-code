@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { groupSteps, stepProgress, type TaskStep } from "./burnModel";
+import { groupSteps, helperTokensByTask, stepProgress, type TaskStep } from "./burnModel";
 
 const step = (text: string, status: TaskStep["status"]): TaskStep => ({ id: text, text, status });
 
@@ -29,5 +29,20 @@ describe("groupSteps", () => {
     ]);
     expect(groups.map((group) => group.label)).toEqual(["New", "New"]);
     expect(stepProgress(groups)).toBe(0.25);
+  });
+});
+
+describe("helperTokensByTask", () => {
+  it("counts an agent once when it reports back after the next task has begun", () => {
+    const tasks = new Map([
+      ["2000", { reported: 130, counted: 30 }],
+      ["1000", { reported: 0, counted: 100 }],
+      ["3000", { reported: 50, counted: 0 }],
+    ]);
+    expect(helperTokensByTask(tasks)).toEqual([
+      ["1000", 100],
+      ["2000", 30],
+      ["3000", 50],
+    ]);
   });
 });

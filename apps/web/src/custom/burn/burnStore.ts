@@ -34,6 +34,8 @@ import {
   HISTORY_MS,
   NO_TOKENS,
   groupSteps,
+  type HelperCounts,
+  helperTokensByTask,
   type StepGroup,
   stepProgress,
   type TokenEvent,
@@ -176,9 +178,15 @@ const isClaude = (driver: string | undefined) => driver === "claudeAgent";
 const countsInOwnThread = (agent: OrchestrationV2Subagent) =>
   agent.origin === "app_owned" || !isClaude(agent.driver);
 
+/** The newest run under way or done. A message waiting in the queue has not begun its task. */
 const newestRun = (projection: Projection) =>
   projection.runs.reduce<Projection["runs"][number] | null>(
-    (newest, run) => (newest === null || run.ordinal > newest.ordinal ? run : newest),
+    (newest, run) =>
+      run.status !== "queued" &&
+      !(run.status === "cancelled" && run.startedAt === null) &&
+      (newest === null || run.ordinal > newest.ordinal)
+        ? run
+        : newest,
     null,
   );
 
@@ -241,19 +249,6 @@ const sumAgents = (agents: ReadonlyArray<BurnAgent>) => ({
   rate: agents.reduce((sum, agent) => addParts(sum, agent.rate), NO_TOKENS),
   total: agents.reduce((sum, agent) => addParts(sum, agent.total ?? NO_TOKENS), NO_TOKENS),
 });
-
-/** What one task in a chat used. */
-interface TaskUsage {
-  main: number;
-  /** Its helpers by the provider's own count, and by ours. They cover the same agents. */
-  reported: number;
-  counted: number;
-  /** T3's delegated tasks, which the provider never counts. */
-  delegated: number;
-}
-
-const taskTokens = (task: TaskUsage) =>
-  task.main + Math.max(task.reported, task.counted) + task.delegated;
 
 const sumOf = (values: ReadonlyArray<number>) => values.reduce((sum, value) => sum + value, 0);
 
@@ -474,78 +469,92 @@ function startBurnTracking(): () => void {
         `${orchestrationV2RunWorkStartedAt(run).epochMilliseconds}`,
       ]),
     );
-    // The server sends only a long chat's newest runs; the last receipt has the older tasks.
+    // The server sends only a long chat's newest runs; the last receipt has the older ones.
     const isOlder = (runId: string | null) => runId !== null && !taskOf.has(runId);
-    const usage = new Map<string, TaskUsage>();
-    const usageOf = (runId: string | null) => {
-      const key = taskOf.get(runId) ?? "";
-      const known = usage.get(key) ?? { main: 0, reported: 0, counted: 0, delegated: 0 };
-      usage.set(key, known);
+    const newestId = newestRun(projection)?.id ?? null;
+    const taskKey = (runId: string | null) => taskOf.get(runId) ?? "";
+    const counts: Record<string, number> = {};
+    let lastTaskTokens = 0;
+    const count = (key: string, task: string, tokens: number) => {
+      counts[key] = (counts[key] ?? 0) + tokens;
+      if (task === taskKey(newestId)) lastTaskTokens += tokens;
+    };
+    // Helpers by the provider's own count and by ours. They cover the same agents.
+    const native = new Map<string, HelperCounts>();
+    const nativeOf = (runId: string | null) => {
+      const known = native.get(taskKey(runId)) ?? { reported: 0, counted: 0 };
+      native.set(taskKey(runId), known);
       return known;
     };
     const helpers: Array<{ readonly name: string; readonly tokens: number }> = [];
     let parts = NO_TOKENS;
-    let mainTokens = 0;
     for (const turn of projection.providerTurns) {
       const used = turnTotals([turn]);
-      const task = usageOf((turn.runAttemptId && runOf.get(turn.runAttemptId)) ?? null);
-      task.main += totalOf(used.main);
-      task.reported += used.helpers;
+      const runId = (turn.runAttemptId && runOf.get(turn.runAttemptId)) ?? null;
+      count(`main:${runId}`, taskKey(runId), totalOf(used.main));
+      nativeOf(runId).reported += used.helpers;
       parts = addParts(parts, used.main);
-      mainTokens += totalOf(used.main);
+    }
+    if (sumOf(Object.values(counts)) === 0) {
+      count(`main:${newestId}`, taskKey(newestId), totalOf(tracked.main.total));
     }
     for (const meter of tracked.natives.values()) {
       const tokens = totalOf(meter.total);
       if (tokens === 0 || isOlder(meter.runId)) continue;
       parts = addParts(parts, meter.total);
-      usageOf(meter.runId).counted += tokens;
+      nativeOf(meter.runId).counted += tokens;
       helpers.push({ name: meter.name, tokens });
     }
-    // An agent used again is listed again, with the same thread and so the same tokens.
-    const byThread = new Map(
-      projection.subagents
-        .filter(countsInOwnThread)
-        .map((agent) => [agent.childThreadId, agent] as const),
-    );
-    for (const [childThreadId, agent] of byThread) {
-      if (childThreadId === null || isOlder(agent.runId)) continue;
+    const seen = new Set<string>();
+    for (const agent of projection.subagents) {
+      const { childThreadId } = agent;
+      if (childThreadId === null || !countsInOwnThread(agent) || isOlder(agent.runId)) continue;
+      // An agent used again is listed again, with the same thread and so the same tokens.
+      if (seen.has(childThreadId)) continue;
+      seen.add(childThreadId);
       const child = await settledProjection(tracked.environmentId, childThreadId);
       if (child === null) continue;
       const used = turnTotals(child.providerTurns);
       const tokens = totalOf(used.main) + used.helpers;
       parts = addParts(parts, used.main);
-      usageOf(agent.runId)[agent.origin === "app_owned" ? "delegated" : "counted"] += tokens;
+      if (agent.origin === "app_owned") {
+        count(`agent:${childThreadId}`, taskKey(agent.runId), tokens);
+      } else {
+        nativeOf(agent.runId).counted += tokens;
+      }
       helpers.push({ name: agent.title ?? "Sub-agent", tokens });
     }
     if (!isCurrent()) return;
-    const last = usageOf(newestRun(projection)?.id ?? null);
-    if (mainTokens === 0) {
-      mainTokens = totalOf(tracked.main.total);
-      last.main = mainTokens;
+    for (const [task, tokens] of helperTokensByTask(native)) {
+      count(`helpers:${task}`, task, tokens);
     }
-    const seenTasks = Object.fromEntries([...usage].map(([key, used]) => [key, taskTokens(used)]));
-    const seenTokens = sumOf(Object.values(seenTasks));
+    const seenTokens = sumOf(Object.values(counts));
     if (seenTokens === 0) return;
 
     const receipts = appAtomRegistry.get(receiptsAtom);
-    const tasks = { ...receipts.find((receipt) => receipt.key === tracked.key)?.tasks };
-    for (const [key, tokens] of Object.entries(seenTasks)) {
-      tasks[key] = Math.max(tasks[key] ?? 0, tokens);
+    const all = { ...receipts.find((receipt) => receipt.key === tracked.key)?.counts };
+    for (const [key, tokens] of Object.entries(counts)) {
+      all[key] = Math.max(all[key] ?? 0, tokens);
     }
+    const tokens = sumOf(Object.values(all));
+    const mainTokens = sumOf(
+      Object.entries(all).map(([key, used]) => (key.startsWith("main:") ? used : 0)),
+    );
     const updated = withReceipt(receipts, {
       key: tracked.key,
       environmentId: tracked.environmentId,
       threadId: tracked.threadId,
       title: tracked.shell.title,
       finishedAt: tracked.endedAt ?? Date.now(),
-      tasks,
-      tokens: sumOf(Object.values(tasks)),
-      lastTaskTokens: taskTokens(last),
+      counts: all,
+      tokens,
+      lastTaskTokens,
       summary: receiptSummary({
         parts,
         mainTokens,
-        helperTokens: seenTokens - mainTokens,
-        helpers,
+        helperTokens: tokens - mainTokens,
+        // With older ones missing from the list, their number and the biggest are not known.
+        helpers: tokens === seenTokens ? helpers : [],
       }),
     });
     saveReceipts(updated);
