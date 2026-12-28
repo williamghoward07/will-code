@@ -254,3 +254,12 @@ export function helperTokensByTask(
       return [task, Math.max(reported, counted) - late] as const;
     });
 }
+
+/**
+ * How many tokens an allowance holds, or null when far fewer were found than usual: some were then
+ * used where they cannot be seen, such as on a computer that is asleep.
+ */
+export function fullAllowance(tokens: number, usedPercent: number, usual: number): number | null {
+  const full = (tokens / usedPercent) * 100;
+  return full < usual * 0.7 ? null : full;
+}
