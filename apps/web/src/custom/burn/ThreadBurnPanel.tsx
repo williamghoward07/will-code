@@ -33,7 +33,7 @@ export function ThreadBurnPanel({ thread }: { readonly thread: EnvironmentThread
   return (
     <div
       data-burn-panel=""
-      className="px-(--sidebar-row-content-inset) pb-1.5"
+      className="px-(--sidebar-row-content-inset) pb-3"
       // The row is draggable, and a press in here is not a drag.
       onPointerDown={(event) => event.stopPropagation()}
     >

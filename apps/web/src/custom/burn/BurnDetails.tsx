@@ -114,7 +114,7 @@ function BurnChart(props: { readonly history: ReadonlyArray<TokenEvent>; readonl
               if (next.size < PART_KEYS.length) setHidden(next);
             }}
             className={cn(
-              "flex cursor-pointer items-center gap-1 text-3xs tabular-nums hover:text-foreground",
+              "flex cursor-pointer items-center gap-1 rounded-sm px-0.5 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring text-3xs tabular-nums hover:text-foreground",
               hidden.has(key) ? "text-muted-foreground line-through opacity-60" : "text-foreground",
             )}
           >

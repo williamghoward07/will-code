@@ -90,6 +90,13 @@ export function BurnDial(props: {
             )}
           </span>
         </span>
+        <span
+          className={cn(
+            "absolute top-3 h-6.5 w-0.5 -translate-x-1/2 rounded-full bg-(--burn) transition-[left,background-color]",
+            SLIDE,
+          )}
+          style={{ left: needle }}
+        />
         {LEVELS.map(({ from: start }, index) => {
           const distance = index + 1 - level;
           const place = WHEEL[Math.min(WHEEL.length - 1, Math.abs(distance))]!;
@@ -109,13 +116,6 @@ export function BurnDial(props: {
             </span>
           );
         })}
-        <span
-          className={cn(
-            "absolute top-3 h-6.5 w-0.5 -translate-x-1/2 rounded-full bg-(--burn) transition-[left,background-color]",
-            SLIDE,
-          )}
-          style={{ left: needle }}
-        />
         <span
           className="absolute bottom-0 -translate-x-1/2 text-3xs text-muted-foreground leading-none"
           style={{ left: `calc(50% - ${BOX_WIDTH / 2}px)` }}

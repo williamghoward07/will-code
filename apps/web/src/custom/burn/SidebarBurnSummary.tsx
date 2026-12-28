@@ -3,6 +3,7 @@ import { useAtomMount } from "@effect/atom-react";
 import { ChevronDownIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { cn } from "~/lib/utils";
 
@@ -99,7 +100,12 @@ function FinishedChats() {
         {receipts.map((receipt) => (
           <li key={receipt.key} className="text-2xs">
             <span className="flex gap-1.5">
-              <span className="min-w-0 flex-1 truncate font-medium">{receipt.title}</span>
+              <SharedTooltipTrigger
+                render={<span className="min-w-0 flex-1 truncate font-medium" />}
+                label={receipt.title}
+              >
+                {receipt.title}
+              </SharedTooltipTrigger>
               <span className="shrink-0 font-medium tabular-nums">
                 {formatTokens(receipt.tokens)}
               </span>
@@ -116,7 +122,7 @@ function FinishedChats() {
       <button
         type="button"
         onClick={clearReceipts}
-        className="block cursor-pointer pb-1 text-3xs text-muted-foreground hover:text-foreground"
+        className="mb-1 block cursor-pointer rounded-sm px-0.5 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring text-3xs text-muted-foreground hover:text-foreground"
       >
         Clear list
       </button>
@@ -172,7 +178,7 @@ function RunningTotal() {
 export function SidebarBurnSummary() {
   useAtomMount(burnTrackingAtom);
   return (
-    <div data-burn-summary="" className="max-h-[60vh] shrink-0 overflow-y-auto px-2 pt-1">
+    <div data-burn-summary="" className="max-h-[40vh] shrink-0 overflow-y-auto px-2 pt-1">
       <RunningTotal />
       <FinishedChats />
     </div>

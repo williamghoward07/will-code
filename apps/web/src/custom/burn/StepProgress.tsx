@@ -43,17 +43,13 @@ function Segment(props: {
 }
 
 const textClassName = (status: StepPart["status"]) =>
-  status === "running"
-    ? "text-foreground"
-    : status === "completed"
-      ? "text-muted-foreground"
-      : "text-muted-foreground/70";
+  status === "running" ? "text-foreground" : "text-muted-foreground";
 
 function StepText({ part }: { readonly part: StepPart }) {
   return (
     <>
       {part.number === null ? null : (
-        <span className="shrink-0 text-muted-foreground/70 tabular-nums">{part.number}</span>
+        <span className="shrink-0 text-muted-foreground tabular-nums">{part.number}</span>
       )}
       <span className="min-w-0 flex-1 break-words text-start">
         {part.label}
@@ -159,7 +155,7 @@ export function StepProgress(props: {
         />
       </button>
       {open ? (
-        <ol className="flex max-h-64 flex-col gap-0.5 overflow-y-auto pt-0.5 pb-1.5">
+        <ol className="flex flex-col gap-0.5 pt-0.5 pb-1.5">
           {props.steps.map((step) => (
             <StepRow key={step.id} group={step} />
           ))}
