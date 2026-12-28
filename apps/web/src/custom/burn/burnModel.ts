@@ -173,10 +173,17 @@ function toPart(step: TaskStep): StepPart {
 
 /**
  * Agents send a flat list in which "3.1" marks a substep of "3". A step with substeps is measured
- * by them, however many run at once.
+ * by them, however many run at once. A chat keeps adding to one list, so the newest "1" starts the
+ * current task and anything before it is an earlier one.
  */
 export function groupSteps(steps: ReadonlyArray<TaskStep>): ReadonlyArray<StepGroup> {
-  const parts = steps.map(toPart);
+  const all = steps.map(toPart);
+  const parts = all.slice(
+    Math.max(
+      0,
+      all.findLastIndex((part) => part.number === "1"),
+    ),
+  );
   const numbers = new Set(parts.map((part) => part.number));
   const parentOf = (part: StepPart) => {
     const top = part.number?.split(".")[0] ?? null;

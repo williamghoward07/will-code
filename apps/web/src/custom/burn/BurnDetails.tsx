@@ -20,6 +20,8 @@ import type { BurnAgent } from "./burnStore";
 
 const CHART_HEIGHT = 72;
 const LABEL_HEIGHT = 13;
+/** Points on each side that a label covers. */
+const LABEL_REACH = 6;
 
 function BurnChart(props: { readonly history: ReadonlyArray<TokenEvent>; readonly now: number }) {
   const [hidden, setHidden] = useState<ReadonlySet<PartKey>>(new Set());
@@ -41,22 +43,21 @@ function BurnChart(props: { readonly history: ReadonlyArray<TokenEvent>; readonl
     const top = rates.map((bucket, index) => base[index]! + bucket[key]);
     const line = top.map((value, index) => `${x(index)},${y(value)}`);
     const floor = base.map((value, index) => `${x(index)},${y(value)}`).toReversed();
-    // The label goes where the band is thickest, if it fits there at all.
-    const widest = rates.reduce(
-      (best, bucket, index) =>
-        index > 5 && index < rates.length - 5 && bucket[key] > (rates[best]?.[key] ?? 0)
-          ? index
-          : best,
-      Math.floor(rates.length / 2),
-    );
-    const thickness = (rates[widest]![key] / peak) * CHART_HEIGHT;
+    // The label goes where its whole width has the most room inside the band, if any place does.
+    let room = { index: 0, floor: 0, ceiling: 0 };
+    for (let index = LABEL_REACH; index < rates.length - LABEL_REACH; index += 1) {
+      const low = Math.max(...base.slice(index - LABEL_REACH, index + LABEL_REACH + 1));
+      const high = Math.min(...top.slice(index - LABEL_REACH, index + LABEL_REACH + 1));
+      if (high - low > room.ceiling - room.floor) room = { index, floor: low, ceiling: high };
+    }
+    const thickness = ((room.ceiling - room.floor) / peak) * CHART_HEIGHT;
     return {
       key,
       area: `M${line.join("L")}L${floor.join("L")}Z`,
       line: `M${line.join("L")}`,
       label:
         thickness >= LABEL_HEIGHT
-          ? { left: x(widest), top: y(base[widest]! + rates[widest]![key] / 2) }
+          ? { left: x(room.index), top: y((room.floor + room.ceiling) / 2) }
           : null,
     };
   });

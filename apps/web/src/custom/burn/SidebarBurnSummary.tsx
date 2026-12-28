@@ -116,7 +116,7 @@ function FinishedChats() {
       <button
         type="button"
         onClick={clearReceipts}
-        className="cursor-pointer text-3xs text-muted-foreground hover:text-foreground"
+        className="block cursor-pointer pb-1 text-3xs text-muted-foreground hover:text-foreground"
       >
         Clear list
       </button>
@@ -172,7 +172,7 @@ function RunningTotal() {
 export function SidebarBurnSummary() {
   useAtomMount(burnTrackingAtom);
   return (
-    <div data-burn-summary="" className="px-2 pt-1">
+    <div data-burn-summary="" className="max-h-[60vh] shrink-0 overflow-y-auto px-2 pt-1">
       <RunningTotal />
       <FinishedChats />
     </div>
