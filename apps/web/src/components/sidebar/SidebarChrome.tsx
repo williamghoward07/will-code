@@ -17,6 +17,8 @@ import { hasMcpFailuresAtom } from "../../state/presentation";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { cn } from "../../lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
+// FORK: sidebar label
+import { ForkLabel } from "../../custom/ForkLabel";
 import { T3Wordmark } from "../T3Wordmark";
 import {
   resolveEnvironmentIdentificationPillLabel,
@@ -200,6 +202,8 @@ function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
         {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
         {"Code"}
       </span>
+      {/* FORK: shows which interface is running; inside the mark so the width probe counts it. */}
+      <ForkLabel />
     </span>
   );
 }

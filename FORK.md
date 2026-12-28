@@ -89,16 +89,24 @@ The installed app updates itself, so the fork can fall behind it. If the interfa
 
 ## Upstream files we edit
 
-| File        | Our edit                                     |
-| ----------- | -------------------------------------------- |
-| `AGENTS.md` | One line at the end that points to this file |
-| `README.md` | A note at the top saying this is a fork      |
+| File                                                | Our edit                                     |
+| --------------------------------------------------- | -------------------------------------------- |
+| `AGENTS.md`                                         | One line at the end that points to this file |
+| `README.md`                                         | A note at the top saying this is a fork      |
+| `apps/web/src/components/sidebar/SidebarChrome.tsx` | Imports and shows the sidebar label          |
 
 ## Features
 
-None yet. For each feature, record:
+For each feature, record:
 
 - **What it does**
 - **Our files**
 - **Upstream files it edits** (add them to the table above too)
 - **How to check it works**
+
+### Sidebar label
+
+- **What it does:** shows a small "will-code" label beside the T3 Code name at the top of the sidebar, so Will can tell this interface from the bundled one.
+- **Our files:** `apps/web/src/custom/ForkLabel.tsx`
+- **Upstream files it edits:** `apps/web/src/components/sidebar/SidebarChrome.tsx`
+- **How to check it works:** open the app with the sidebar showing. The label is beside the name, and isn't cut off when the sidebar is at its narrowest.
