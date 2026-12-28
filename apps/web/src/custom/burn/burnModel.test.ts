@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { groupSteps, helperTokensByTask, stepProgress, type TaskStep } from "./burnModel";
+import {
+  fullAllowance,
+  groupSteps,
+  helperTokensByTask,
+  stepProgress,
+  type TaskStep,
+} from "./burnModel";
 
 const step = (text: string, status: TaskStep["status"]): TaskStep => ({ id: text, text, status });
 
@@ -44,5 +50,12 @@ describe("helperTokensByTask", () => {
       ["2000", 30],
       ["3000", 50],
     ]);
+  });
+});
+
+describe("fullAllowance", () => {
+  it("ignores a count that misses what another computer used", () => {
+    expect(fullAllowance(380, 76, 500)).toBe(500);
+    expect(fullAllowance(28, 76, 500)).toBeNull();
   });
 });

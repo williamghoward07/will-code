@@ -1,10 +1,15 @@
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
-import { type EnvironmentId, UsageDay } from "@t3tools/contracts";
+import { type EnvironmentId, USAGE_CONTRACT_VERSION, UsageDay } from "@t3tools/contracts";
+import { mergeUsage } from "@t3tools/shared/usageMerge";
 
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { serverEnvironment } from "../../state/server";
+import { fullAllowance } from "./burnModel";
 
-/** Used until there is enough real usage to measure: roughly what Will's plan came to. */
+/**
+ * What Will's plan came to across both computers, used until there is enough to measure.
+ * shortcut: a much smaller plan would never be measured, so update these if the plan changes.
+ */
 const TYPICAL_TOKENS = { session: 116_000_000, weekly: 658_000_000 } as const;
 type WindowKind = keyof typeof TYPICAL_TOKENS;
 
@@ -74,42 +79,41 @@ function readWindows(environmentId: EnvironmentId): ReadonlyArray<AllowanceWindo
 
 const dayOf = (at: number) => UsageDay.make(new Date(at).toLocaleDateString("en-CA"));
 
+/** Claude tokens used since then on every computer, because the percentage used covers them all. */
 async function tokensSince(
-  environmentId: EnvironmentId,
+  environmentIds: ReadonlyArray<EnvironmentId>,
   startsAt: number,
   now: number,
-): Promise<number | null> {
+): Promise<number> {
   const hourly = now - startsAt < DAY_MS;
-  const result = await executeAtomQuery(
-    appAtomRegistry,
-    serverEnvironment.usageSummary({
-      environmentId,
-      input: {
-        sinceDay: dayOf(startsAt),
-        untilDay: dayOf(now),
-        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        ...(hourly
-          ? {
-              resolution: "hour" as const,
-              sinceTime: new Date(startsAt).toISOString(),
-              untilTime: new Date(now).toISOString(),
-            }
-          : {}),
-      },
+  const answers = await Promise.all(
+    environmentIds.map(async (environmentId) => {
+      const result = await executeAtomQuery(
+        appAtomRegistry,
+        serverEnvironment.usageSummary({
+          environmentId,
+          input: {
+            sinceDay: dayOf(startsAt),
+            untilDay: dayOf(now),
+            timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            ...(hourly
+              ? {
+                  resolution: "hour" as const,
+                  sinceTime: new Date(startsAt).toISOString(),
+                  untilTime: new Date(now).toISOString(),
+                }
+              : {}),
+          },
+        }),
+        { reportFailure: false },
+      );
+      return result._tag === "Success"
+        ? [{ environmentId, label: environmentId, summary: result.value }]
+        : [];
     }),
-    { reportFailure: false },
   );
-  if (result._tag !== "Success") return null;
-  let sum = 0;
-  for (const { provider, totals } of result.value.buckets) {
-    if (provider !== "claude") continue;
-    sum +=
-      totals.uncachedInputTokens +
-      totals.cachedInputTokens +
-      totals.cacheCreationTokens +
-      totals.outputTokens;
-  }
-  return sum > 0 ? sum : null;
+  const merged = mergeUsage(answers.flat(), USAGE_CONTRACT_VERSION);
+  return merged.providers.find(({ provider }) => provider === "claude")?.totalTokens ?? 0;
 }
 
 /** Works out how many tokens each allowance holds: tokens used so far over the percentage used. */
@@ -122,13 +126,18 @@ export function createAllowance() {
     sessionTokens: () => tokensOf("session"),
     timeLeft: (environmentId: EnvironmentId, rate: number, now: number) =>
       timeLeft(readWindows(environmentId), tokensOf, rate, now),
-    measure: async (environmentId: EnvironmentId, now: number) => {
+    measure: async (
+      environmentId: EnvironmentId,
+      environmentIds: ReadonlyArray<EnvironmentId>,
+      now: number,
+    ) => {
       if (now - measuredAt < MEASURE_EVERY_MS) return;
       measuredAt = now;
       for (const window of readWindows(environmentId)) {
         if (window.startsAt === null || window.usedPercent < MEASURE_FROM_PERCENT) continue;
-        const tokens = await tokensSince(environmentId, window.startsAt, now);
-        if (tokens !== null) measured.set(window.kind, (tokens / window.usedPercent) * 100);
+        const tokens = await tokensSince(environmentIds, window.startsAt, now);
+        const full = fullAllowance(tokens, window.usedPercent, TYPICAL_TOKENS[window.kind]);
+        if (full !== null) measured.set(window.kind, full);
       }
     },
   };

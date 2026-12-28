@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import { shellRuntime, threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentThreadState } from "@t3tools/client-runtime/state/threads";
 import {
@@ -20,11 +21,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { environmentCatalog } from "../../connection/catalog";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { findLatestTaskList } from "../../session-logic";
-import {
-  createLocalKeepAliveEnvironmentIdsAtom,
-  environmentThreadShells,
-  environmentThreadStateAtom,
-} from "../../state/threads";
+import { environmentThreadShells, environmentThreadStateAtom } from "../../state/threads";
 import { serverEnvironment } from "../../state/server";
 import { createAllowance, type TimeLeft } from "./allowance";
 import {
@@ -302,9 +299,10 @@ function settledProjection(
 function startBurnTracking(): () => void {
   const threads = new Map<string, Tracked>();
   const allowance = createAllowance();
-  const environmentIdsAtom = createLocalKeepAliveEnvironmentIdsAtom(
-    environmentCatalog.catalogValueAtom,
-  );
+  // Every computer, not only this one: the sidebar lists the other one's running chats too.
+  const environmentIdsAtom = Atom.make((get): ReadonlyArray<EnvironmentId> => [
+    ...enabledEnvironmentIds(get(environmentCatalog.catalogValueAtom)),
+  ]);
   const environmentStops = new Map<EnvironmentId, () => void>();
   let ticking: ReturnType<typeof setInterval> | null = null;
   let publishing: ReturnType<typeof setTimeout> | null = null;
@@ -805,7 +803,9 @@ function startBurnTracking(): () => void {
       }
     }
     const claude = running.find((thread) => isClaude(driverOf(thread.environmentId, thread.shell)));
-    if (claude) void allowance.measure(claude.environmentId, now);
+    if (claude) {
+      void allowance.measure(claude.environmentId, appAtomRegistry.get(environmentIdsAtom), now);
+    }
     if (!readingLogs && now - lastLogsAt >= LOG_EVERY_MS) {
       lastLogsAt = now;
       readingLogs = true;
