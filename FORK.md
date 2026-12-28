@@ -47,10 +47,11 @@ The result is `apps/web/dist`. In the T3 Code app, Will opens **View → Use Cus
 
 ## Adding features
 
-- Build each feature on its own branch from `custom`. Merge it into `custom` once Will has tried it.
+- Build each feature on its own branch from `custom`. Check that it works, then merge it into `custom`, push, and rebuild `apps/web` in the main checkout. Don't wait for Will to preview it.
+- Preview first only if Will asks, or if the change is big or risky. Then merge once Will says yes.
 - Will's app loads the main checkout's `apps/web/dist` live and reloads when it changes. Build each branch in a separate worktree next to the main checkout, not by switching branches there. Tell Will before you rebuild the main checkout's `dist`, so they can save unsent text.
-- To let Will try a branch before merging, run `vp run dev:web` in that branch's checkout and give them the **Local** URL to paste into **Use Custom Frontend…**. It starts only the interface, with no server. Don't use the other dev commands for this.
-- After merging, rebuild `apps/web` in the main checkout and tell Will to point the app back at its `dist` folder.
+- To give Will a preview, run `vp run dev:web` in that branch's checkout and give them the **Local** URL to paste into **Use Custom Frontend…**. It starts only the interface, with no server. Don't use the other dev commands for this.
+- After merging a previewed branch, tell Will to point the app back at the main checkout's `dist` folder. Without a preview, the app reloads by itself after the rebuild.
 - Put new code in new files, under `apps/web/src/custom/` where possible.
 - Keep edits to upstream's files as small as possible, and mark each one with a `FORK:` comment.
 - Features only need to work in the desktop app's interface. Ignore the `AGENTS.md` rules about covering mobile, every provider and translations, unless Will asks.
