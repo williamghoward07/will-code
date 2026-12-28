@@ -187,6 +187,13 @@ export function groupSteps(steps: ReadonlyArray<TaskStep>): ReadonlyArray<StepGr
 export const stepProgress = (groups: ReadonlyArray<StepGroup>) =>
   groups.length === 0 ? null : average(groups);
 
+/** The lowest top for a chart's scale that fits the peak and halves to a round number too. */
+export function scaleTop(peak: number): number {
+  const unit = 10 ** Math.floor(Math.log10(Math.max(peak, 1)));
+  const top = [1, 1.2, 1.6, 2, 3, 4, 5, 6, 8, 10].find((step) => step * unit >= peak) ?? 10;
+  return Math.max(2, Math.round(top * unit));
+}
+
 export function formatTokens(tokens: number): string {
   if (tokens >= 9_950_000) return `${Math.round(tokens / 1_000_000)}M`;
   if (tokens >= 999_500) return `${(tokens / 1_000_000).toFixed(1)}M`;

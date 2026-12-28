@@ -5,6 +5,8 @@ import {
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { msg, useGT, useMessages, plural, part as gtPart } from "gt-react";
+// FORK: shared folder notice
+import { useSharedFolderBanner } from "../custom/sharedFolder/useSharedFolderBanner";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import {
   draftRuntimeModeLimitsInstance,
@@ -3172,7 +3174,8 @@ export default function ChatView(props: ChatViewProps) {
     messages,
   );
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
-  const composerBannerItems = (() => {
+  // FORK: renamed, so the shared folder notice can be added below
+  const upstreamBannerItems = (() => {
     const handoffItems = threadHandoffBannerItem === null ? [] : [threadHandoffBannerItem];
     const fallbackSelection = draftFallback?.selection;
     const defaultSelection =
@@ -3600,6 +3603,19 @@ export default function ChatView(props: ChatViewProps) {
     setPendingServerThreadEnvModeEntry,
     setPendingServerThreadStartFromOriginByThreadId,
     scheduleComposerFocus: scheduleComposerFocusStable,
+  });
+  // FORK: shared folder notice
+  const composerBannerItems = useSharedFolderBanner({
+    items: upstreamBannerItems,
+    thread: activeThread,
+    skip:
+      isWorking ||
+      multipleModelSelections !== null ||
+      (sendEnvMode === "worktree" && activeWorktreePath === null),
+    onUseWorktree:
+      workspaceModesOffered && (isLocalDraftThread || canOverrideServerThreadEnvMode)
+        ? () => onEnvModeChangeStable("worktree")
+        : null,
   });
   const { onResume, isResuming } = useComposerResume({
     environmentId,

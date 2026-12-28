@@ -12,6 +12,7 @@ import {
   PART_KEYS,
   type PartKey,
   rateHistory,
+  scaleTop,
   type TokenSource,
   totalOf,
 } from "./burnModel";
@@ -26,7 +27,7 @@ const PARTS: Record<PartKey, { readonly label: string; readonly color: string }>
 const CHART_HEIGHT = 72;
 const LABEL_HEIGHT = 13;
 /** Points on each side that a label covers. */
-const LABEL_REACH = 6;
+const LABEL_REACH = 8;
 
 export function BurnChart(props: {
   readonly history: ReadonlyArray<TokenSource>;
@@ -44,21 +45,23 @@ export function BurnChart(props: {
   const heights = rates.map((bucket) => shown.reduce((height, key) => height + bucket[key], 0));
   const peak = Math.max(1, ...heights);
   const x = (index: number) => (index / (rates.length - 1)) * 100;
-  const y = (value: number) => CHART_HEIGHT * (1 - value / peak);
+  const top = scaleTop(peak);
+  const y = (value: number) => CHART_HEIGHT * (1 - value / top);
+  const marks = [top, top / 2, 0];
   const bands = shown.map((key, position) => {
     const below = shown.slice(0, position);
     const base = rates.map((bucket) => below.reduce((height, other) => height + bucket[other], 0));
-    const top = rates.map((bucket, index) => base[index]! + bucket[key]);
-    const line = top.map((value, index) => `${x(index)},${y(value)}`);
+    const ceiling = rates.map((bucket, index) => base[index]! + bucket[key]);
+    const line = ceiling.map((value, index) => `${x(index)},${y(value)}`);
     const floor = base.map((value, index) => `${x(index)},${y(value)}`).toReversed();
     // The label goes where its whole width has the most room inside the band, if any place does.
     let room = { index: 0, floor: 0, ceiling: 0 };
     for (let index = LABEL_REACH; index < rates.length - LABEL_REACH; index += 1) {
       const low = Math.max(...base.slice(index - LABEL_REACH, index + LABEL_REACH + 1));
-      const high = Math.min(...top.slice(index - LABEL_REACH, index + LABEL_REACH + 1));
+      const high = Math.min(...ceiling.slice(index - LABEL_REACH, index + LABEL_REACH + 1));
       if (high - low > room.ceiling - room.floor) room = { index, floor: low, ceiling: high };
     }
-    const thickness = ((room.ceiling - room.floor) / peak) * CHART_HEIGHT;
+    const thickness = ((room.ceiling - room.floor) / top) * CHART_HEIGHT;
     return {
       key,
       area: `M${line.join("L")}L${floor.join("L")}Z`,
@@ -72,7 +75,18 @@ export function BurnChart(props: {
 
   return (
     <div>
-      <div className="relative" style={{ height: CHART_HEIGHT }}>
+      <div className="relative mt-1.5 ms-8" style={{ height: CHART_HEIGHT }}>
+        {marks.map((mark) => (
+          <div
+            key={mark}
+            className="absolute inset-x-0 border-border border-t"
+            style={{ top: y(mark) }}
+          >
+            <span className="absolute end-full -translate-y-1/2 pe-1.5 text-3xs text-muted-foreground leading-none tabular-nums">
+              {formatTokens(mark)}
+            </span>
+          </div>
+        ))}
         <svg
           aria-hidden
           className="absolute inset-0 size-full"
@@ -105,7 +119,7 @@ export function BurnChart(props: {
           ),
         )}
       </div>
-      <div className="mt-0.5 flex justify-between text-3xs text-muted-foreground">
+      <div className="ms-8 mt-1 flex justify-between text-3xs text-muted-foreground">
         <span>{Math.round(span / 60_000)} min ago</span>
         <span>peak {formatTokens(peak)} t/s</span>
         <span>now</span>

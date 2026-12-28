@@ -10,6 +10,8 @@ import {
 } from "react";
 import { useLocation, useMatches, useRouter, type AnyRouter } from "@tanstack/react-router";
 
+// FORK: board, token windows and the next waiting chat shortcut
+import { ForkOverlays } from "../custom/ForkOverlays";
 import { moveWorkspaceFocus, workspaceAreaProps } from "../lib/workspaceFocus";
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { isElectron } from "../env";
@@ -513,6 +515,8 @@ export function AppSidebarLayout({
         {children}
         <BackgroundThreadAnnouncer />
         <RecentThreadSwitcher />
+        {/* FORK: board, token windows and the next waiting chat shortcut */}
+        {showSidebar ? <ForkOverlays /> : null}
         <SidebarControl showSidebar={showSidebar} />
         {isElectron ? <HistorySwipeNavigation /> : null}
       </SidebarProvider>

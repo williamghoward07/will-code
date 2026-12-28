@@ -1,5 +1,6 @@
-// FORK: burn dial
+// FORK: burn dial, spaces and the needs you button
 import { SidebarBurnSummary } from "../custom/burn/SidebarBurnSummary";
+import { SidebarTopRow } from "../custom/SidebarTopRow";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
@@ -3736,6 +3737,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       <SidebarChromeHeader isElectron={isElectron} />
       {/* FORK: burn dial */}
       <SidebarBurnSummary />
+      {/* FORK: spaces and the needs you button */}
+      <SidebarTopRow
+        projects={scopeGroups}
+        shownKeys={projectScopeKeys}
+        onShow={setProjectScopeKeys}
+      />
       <SidebarContent
         ref={sidebarContentRef}
         className={cn(
