@@ -1,0 +1,100 @@
+# FORK.md
+
+This is Will's unofficial personal fork of [T3 Code](https://github.com/pingdotgg/t3code). It is not affiliated with T3 Tools, Inc. It exists so Will can add features to the T3 Code interface and still take every upstream update.
+
+Agents: read this file before doing anything here. Where it disagrees with `AGENTS.md`, this file wins.
+
+- `custom` is the main branch. It holds upstream's release plus Will's features.
+- `origin` is Will's fork. `upstream` is `pingdotgg/t3code`, with pushing disabled.
+- Currently based on upstream release: **v0.1.17**. Change this line with every update.
+
+## Safety rules
+
+- `~/.t3/userdata` is Will's live T3 Code data. Never start a dev server against it, edit it or clean it up.
+- You may be running inside the T3 Code app. Don't quit it, and never kill processes by name.
+- Never push to `pingdotgg/t3code`, or open PRs or issues there, unless Will explicitly asks. If you use `gh pr create`, pass `--repo williamghoward07/will-code`.
+- This fork is public. Never commit secrets or personal data. Commit with Will's GitHub noreply address, not a personal email. Check with `git config user.email`.
+- Leave GitHub Actions turned off on the fork.
+- Never set `VITE_HTTP_URL` or `VITE_WS_URL`.
+
+## Setting up another checkout
+
+A new clone needs these once. The remotes, email and `gh` default live in the clone, not in Git history. On Windows, run them in Git Bash and add `-c core.longpaths=true` after `git clone`.
+
+```sh
+git clone --filter=blob:none --branch custom https://github.com/williamghoward07/will-code.git
+cd will-code
+git remote add upstream https://github.com/pingdotgg/t3code.git
+git remote set-url --push upstream DISABLED
+git config remote.upstream.promisor true
+git config remote.upstream.partialclonefilter blob:none
+gh repo set-default williamghoward07/will-code
+git config user.email "$(gh api user --jq '"\(.id)+\(.login)@users.noreply.github.com"')"
+```
+
+The project needs [Vite+](https://viteplus.dev/guide/) (`vp`), which also supplies the right Node version. Install it as described in [docs/operations/00_development.md](docs/operations/00_development.md#first-checkout), which covers Windows too. If `vp` isn't found on the Mac, load it with `. ~/.config/vite-plus/env`. Then build the interface:
+
+```sh
+vp i
+cd apps/web
+vp build
+```
+
+The result is `apps/web/dist`. In the T3 Code app, Will opens **View → Use Custom Frontend…**, pastes the full path to that folder and chooses **Trust and Use**. **View → Restore Bundled Frontend** goes back to the normal interface. The official guide is [docs/user/custom-frontends.md](docs/user/custom-frontends.md).
+
+## Adding features
+
+- Build each feature on its own branch from `custom`. Merge it into `custom` once Will has tried it.
+- To let Will try a branch before merging, run `vp run dev:web` in that branch's checkout and give them the **Local** URL to paste into **Use Custom Frontend…**. It starts only the interface, with no server. Don't use the other dev commands for this.
+- After merging, rebuild `apps/web` in the main checkout and tell Will to point the app back at its `dist` folder.
+- Put new code in new files, under `apps/web/src/custom/` where possible.
+- Keep edits to upstream's files as small as possible, and mark each one with a `FORK:` comment.
+- Features only need to work in the desktop app's interface. Ignore the `AGENTS.md` rules about covering mobile, every provider and translations, unless Will asks.
+- The custom frontend only replaces the interface. If a feature needs changes to the server or the desktop shell, tell Will before building it, because it would need a separately built app.
+- Add every feature to the list below.
+- Before Will shares a build with anyone, replace the T3 Code name, logos and icons with Will's own. See [TRADEMARK.md](TRADEMARK.md).
+
+## Taking updates
+
+Follow this when Will says "update my fork".
+
+The installed app updates itself, so the fork can fall behind it. If the interface breaks after an app update, Will should choose **View → Restore Bundled Frontend**, then ask for this update.
+
+1. Read the installed app's version. The fork should match that release, not upstream's latest `main`.
+
+   ```sh
+   defaults read "/Applications/T3 Code (Beta).app/Contents/Info" CFBundleShortVersionString
+   ```
+
+   The matching tag is `v<version>`. If it doesn't exist upstream, stop and tell Will.
+
+2. Make sure everything is committed. Run `git fetch upstream --tags`, then create a branch `update/<version>` from `custom`.
+3. Merge the release tag into it with `git merge v<version>`. Use merge, not the rebase that upstream's guide suggests, so nobody has to force-push and Will's other computer stays in sync.
+4. If there are conflicts, stop before resolving them. For each one, tell Will in plain English:
+   - which of their features is affected
+   - what upstream changed
+   - what Will had changed
+   - the options: keep Will's, take upstream's, or combine them
+   - which one you recommend
+
+   Then wait for Will's answer.
+
+5. Even with no conflicts, check whether upstream changed code that Will's features rely on, or now offers the same feature itself. Tell Will if so.
+6. Run `vp i` and `vp run check` (needs about 12 GB of memory). Rebuild `apps/web`, then check every feature in the list below.
+7. Update the release named at the top of this file, and tell Will what changed. Merge into `custom` and push only after Will says it works.
+
+## Upstream files we edit
+
+| File        | Our edit                                     |
+| ----------- | -------------------------------------------- |
+| `AGENTS.md` | One line at the end that points to this file |
+| `README.md` | A note at the top saying this is a fork      |
+
+## Features
+
+None yet. For each feature, record:
+
+- **What it does**
+- **Our files**
+- **Upstream files it edits** (add them to the table above too)
+- **How to check it works**
