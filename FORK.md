@@ -90,13 +90,15 @@ The installed app updates itself, so the fork can fall behind it. If the interfa
 
 ## Upstream files we edit
 
-| File                                                   | Our edit                                                   |
-| ------------------------------------------------------ | ---------------------------------------------------------- |
-| `AGENTS.md`                                            | One line at the end that points to this file               |
-| `README.md`                                            | A note at the top saying this is a fork                    |
-| `apps/web/src/components/sidebar/SidebarChrome.tsx`    | Imports and shows the sidebar label                        |
-| `apps/web/src/components/Sidebar.tsx`                  | Imports and shows the burn summary at the top              |
-| `apps/web/src/components/sidebar/SidebarThreadRow.tsx` | Imports the burn panel and shows it under both row layouts |
+| File                                                   | Our edit                                                            |
+| ------------------------------------------------------ | ------------------------------------------------------------------- |
+| `AGENTS.md`                                            | One line at the end that points to this file                        |
+| `README.md`                                            | A note at the top saying this is a fork                             |
+| `apps/web/src/components/sidebar/SidebarChrome.tsx`    | Imports and shows the sidebar label and the board button            |
+| `apps/web/src/components/Sidebar.tsx`                  | Imports and shows the burn summary and the spaces row at the top    |
+| `apps/web/src/components/sidebar/SidebarThreadRow.tsx` | Imports the burn panel and shows it under both row layouts          |
+| `apps/web/src/components/AppSidebarLayout.tsx`         | Imports and mounts the board and its shortcut                       |
+| `apps/web/src/components/ChatView.tsx`                 | Adds the shared folder warning to the notices above the message box |
 
 ## Features
 
@@ -116,8 +118,29 @@ For each feature, record:
 
 ### Token speed, step progress and usage receipts
 
-- **What it does:** under each running chat, one line with a progress bar and percentage from the agent's step list and how fast the chat uses tokens, then the step it is on. The top of the sidebar shows the speed of everything running, on every connected computer, as one bar split by chat. Under it are the 5-hour and weekly limits, each with a mark for even use, and how long the limit lasts at this speed. Clicking a speed opens a chart and a list. "Used by finished chats" keeps each finished chat's total.
+- **What it does:** under each running chat, one line with a progress bar and percentage from the agent's step list and how fast the chat uses tokens, then the step it is on. The top of the sidebar shows the speed of everything running, on every connected computer, as one bar split by chat. Under it are the 5-hour and weekly limits, each with a mark for even use, and how long the limit lasts at this speed. Clicking a speed opens a chart with a scale and a list, inside the sidebar; clicking it again closes them. Keep these in the sidebar, not in pop-up windows: Will prefers it. "Used by finished chats" keeps each finished chat's total.
 - **Our files:** `apps/web/src/custom/burn/`
 - **Upstream files it edits:** `apps/web/src/components/Sidebar.tsx`, `apps/web/src/components/sidebar/SidebarThreadRow.tsx`
 - **What it relies on:** T3's server drops the token counts of Claude's own sub-agents, so `subagentLog.ts` reads them from Claude Code's log files. If an update moves those files, sub-agents show "~" estimates. The progress bar needs Claude to keep a step list, which each computer turns on in `~/.claude/settings.json` (`CLAUDE_CODE_ENABLE_TODO_TOOLS` and a `UserPromptSubmit` reminder) and `~/.claude/CLAUDE.md` ("Progress steps").
 - **How to check it works:** start two chats at once, one on each computer if both are on. Have one use two sub-agents and numbered steps. Both show a speed, the speeds add up to the one at the top, and the bar fills as steps finish. Click the speed of the one with sub-agents: each has its own tokens without a "~". When a chat finishes, its line goes and it appears under "Used by finished chats".
+
+### Needs you, and the board
+
+- **What it does:** "2 need you" at the top right of the sidebar counts chats waiting on Will: questions and approvals first, then plans to read and failures, longest wait first. Clicking it, or Ctrl+Shift+U (Shift+Cmd+U on the Mac), opens the next one. The double arrow right of the button that closes the sidebar opens a full-screen board of every chat: Needs you, Running and Finished (last 24 hours). The board is only for looking and opening; nothing is dragged. Both cover every project, whatever space is open.
+- **Our files:** `apps/web/src/custom/attention/`, `apps/web/src/custom/ForkOverlays.tsx`, `apps/web/src/custom/SidebarTopRow.tsx`
+- **Upstream files it edits:** `apps/web/src/components/AppSidebarLayout.tsx`, `apps/web/src/components/Sidebar.tsx`, `apps/web/src/components/sidebar/SidebarChrome.tsx`
+- **How to check it works:** have one chat ask a question while another runs. The count says 1, and the shortcut opens the one asking. The board shows each in its column, and closes with Escape, the X, or by opening a chat.
+
+### Shared folder warning
+
+- **What it does:** warns above the message box when another chat is working in the same folder on the same computer, because the two can overwrite each other's changes. A new chat gets "Use a separate copy", which starts it in its own worktree. A started chat gets "Open it" for the other chat. It can be dismissed.
+- **Our files:** `apps/web/src/custom/sharedFolder/`
+- **Upstream files it edits:** `apps/web/src/components/ChatView.tsx`
+- **How to check it works:** with a chat running, start a new one in the same project. The warning shows, and goes after "Use a separate copy".
+
+### Spaces
+
+- **What it does:** named sets of projects, such as "Uni", switched at the top left of the sidebar. A space sets T3's own project filter and moves nothing. Each computer keeps its own spaces. Opening a chat outside the open space makes T3 show all projects again.
+- **Our files:** `apps/web/src/custom/spaces/`, `apps/web/src/custom/SidebarTopRow.tsx`
+- **Upstream files it edits:** `apps/web/src/components/Sidebar.tsx`
+- **How to check it works:** make a space with one project. Only its chats show. Switch to "All projects" and back, then edit and delete it.

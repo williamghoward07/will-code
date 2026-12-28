@@ -6,6 +6,7 @@ import {
   groupSteps,
   helperTokensByTask,
   rateHistory,
+  scaleTop,
   stepProgress,
   type TaskStep,
   totalOf,
@@ -74,5 +75,13 @@ describe("rateHistory", () => {
     const shown = sources.map((source) => totalOf(burnRate(source.events, source.startedAt, now)));
     expect(shown).toEqual([50, 100]);
     expect(totalOf(rateHistory(sources, now).rates.at(-1)!)).toBe(150);
+  });
+});
+
+describe("scaleTop", () => {
+  it("fits the peak under a number that halves cleanly", () => {
+    expect([0, 1, 9, 10, 1_100, 13_000, 51_000, 999_999].map(scaleTop)).toEqual([
+      2, 2, 10, 10, 1_200, 16_000, 60_000, 1_000_000,
+    ]);
   });
 });

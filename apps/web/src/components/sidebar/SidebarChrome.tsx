@@ -17,7 +17,8 @@ import { hasMcpFailuresAtom } from "../../state/presentation";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { cn } from "../../lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
-// FORK: sidebar label
+// FORK: sidebar label and board button
+import { BoardButton } from "../../custom/attention/BoardButton";
 import { ForkLabel } from "../../custom/ForkLabel";
 import { T3Wordmark } from "../T3Wordmark";
 import {
@@ -82,7 +83,10 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
       </div>
       <div className="relative z-10 flex h-8 min-w-0 flex-1 flex-wrap content-start items-center gap-x-2 overflow-hidden py-0.5">
         <div className="flex shrink-0 items-center gap-1">
-          <SidebarBrand onBackdrop={backdropVariant !== null} />
+          {/* FORK: board button */}
+          <BoardButton onBackdrop={backdropVariant !== null}>
+            <SidebarBrand onBackdrop={backdropVariant !== null} />
+          </BoardButton>
           {isElectron ? (
             <div className="hidden items-center md:flex">
               <HistoryNavigationButton direction="back" onBackdrop={backdropVariant !== null} />
@@ -122,6 +126,8 @@ export function SidebarBrandWidthProbe({
       ref={observeWidth}
     >
       <div className="ml-[var(--workspace-titlebar-content-left)] flex gap-1">
+        {/* FORK: room for the board button */}
+        <div className="w-[var(--workspace-titlebar-control-size)]" />
         <SidebarBrandMark onBackdrop={false} />
         {isElectron ? <div className="w-[calc(2*var(--workspace-titlebar-control-size))]" /> : null}
       </div>
