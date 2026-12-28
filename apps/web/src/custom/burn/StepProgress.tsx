@@ -1,7 +1,8 @@
 /* oxlint-disable t3code/no-untranslated-copy -- FORK.md: this fork is English only. */
 import { ChevronDownIcon } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { cn } from "~/lib/utils";
 
 import { formatShare, type StepGroup, type StepPart } from "./burnModel";
@@ -117,6 +118,25 @@ function StepRow({ group }: { readonly group: StepGroup }) {
   );
 }
 
+/** What is being done now: the one substep under way, or the step when several are. */
+function CurrentStep({ steps }: { readonly steps: ReadonlyArray<StepGroup> }) {
+  const index = steps.findIndex((step) => step.status === "running");
+  const step = steps[index];
+  if (step === undefined) return null;
+  const underWay = step.substeps.filter((substep) => substep.status === "running");
+  const { label } = underWay.length === 1 ? underWay[0]! : step;
+  return (
+    <p className="flex gap-1.5 text-2xs text-muted-foreground">
+      <span className="shrink-0 tabular-nums">
+        {index + 1}/{steps.length}
+      </span>
+      <SharedTooltipTrigger render={<span className="min-w-0 flex-1 truncate" />} label={label}>
+        {label}
+      </SharedTooltipTrigger>
+    </p>
+  );
+}
+
 /**
  * Closed, a bar with a segment for each step. Open, the same bar runs down the left with each
  * segment beside its step.
@@ -124,43 +144,46 @@ function StepRow({ group }: { readonly group: StepGroup }) {
 export function StepProgress(props: {
   readonly progress: number;
   readonly steps: ReadonlyArray<StepGroup>;
+  /** Shown at the end of the bar's line. */
+  readonly aside: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const percent = formatShare(props.progress);
   const done = props.steps.filter((step) => step.status === "completed").length;
   return (
     <div>
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-label={`${percent} through its steps, ${done} of ${props.steps.length} done`}
-        onClick={() => setOpen(!open)}
-        className="flex h-5 w-full cursor-pointer items-center gap-1.5 rounded-md text-2xs outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-      >
-        {open ? (
-          <span className="flex-1 text-start text-muted-foreground">
-            {done} of {props.steps.length} steps done
-          </span>
-        ) : (
-          <span className="flex min-w-0 flex-1 gap-0.5">
-            {props.steps.map((step) => (
-              <Segment key={step.id} part={step} />
-            ))}
-          </span>
-        )}
-        <span className="font-medium tabular-nums">{percent}</span>
-        <ChevronDownIcon
-          aria-hidden
-          className={cn("size-3 text-muted-foreground", !open && "-rotate-90")}
-        />
-      </button>
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label={`${percent} through its steps, ${done} of ${props.steps.length} done`}
+          onClick={() => setOpen(!open)}
+          className="flex h-5 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md text-2xs outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        >
+          {open ? (
+            <span className="flex-1 text-start text-muted-foreground">
+              {done} of {props.steps.length} steps done
+            </span>
+          ) : (
+            <span className="flex min-w-0 flex-1 gap-0.5">
+              {props.steps.map((step) => (
+                <Segment key={step.id} part={step} />
+              ))}
+            </span>
+          )}
+          <span className="font-medium tabular-nums">{percent}</span>
+        </button>
+        {props.aside}
+      </div>
       {open ? (
         <ol className="flex flex-col gap-0.5 pt-0.5 pb-1.5">
           {props.steps.map((step) => (
             <StepRow key={step.id} group={step} />
           ))}
         </ol>
-      ) : null}
+      ) : (
+        <CurrentStep steps={props.steps} />
+      )}
     </div>
   );
 }

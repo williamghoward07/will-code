@@ -114,10 +114,10 @@ For each feature, record:
 - **Upstream files it edits:** `apps/web/src/components/sidebar/SidebarChrome.tsx`
 - **How to check it works:** open the app with the sidebar showing. The label is beside the name, and isn't cut off when the sidebar is at its narrowest.
 
-### Burn dial, step progress and usage receipts
+### Token speed, step progress and usage receipts
 
-- **What it does:** under each running chat, shows a progress bar from the agent's step list and a dial from 1 to 10 for how fast it uses tokens. The top of the sidebar has the same dial for everything running, how long the allowance lasts, and what finished chats used. Clicking a dial opens a chart and a list of every agent.
+- **What it does:** under each running chat, one line with a progress bar and percentage from the agent's step list and how fast the chat uses tokens, then the step it is on. The top of the sidebar shows the speed of everything running, on every connected computer, as one bar split by chat. Under it are the 5-hour and weekly limits, each with a mark for even use, and how long the limit lasts at this speed. Clicking a speed opens a chart and a list. "Used by finished chats" keeps each finished chat's total.
 - **Our files:** `apps/web/src/custom/burn/`
 - **Upstream files it edits:** `apps/web/src/components/Sidebar.tsx`, `apps/web/src/components/sidebar/SidebarThreadRow.tsx`
 - **What it relies on:** T3's server drops the token counts of Claude's own sub-agents, so `subagentLog.ts` reads them from Claude Code's log files. If an update moves those files, sub-agents show "~" estimates. The progress bar needs Claude to keep a step list, which each computer turns on in `~/.claude/settings.json` (`CLAUDE_CODE_ENABLE_TODO_TOOLS` and a `UserPromptSubmit` reminder) and `~/.claude/CLAUDE.md` ("Progress steps").
-- **How to check it works:** start a Claude chat that uses two sub-agents at once and has numbered steps. The bar fills as steps finish, the counter on the right of the dial shows 2, and each sub-agent in the opened list has its own tokens without a "~". When the chat finishes, its bar and dial go, and it appears under "Used by finished chats".
+- **How to check it works:** start two chats at once, one on each computer if both are on. Have one use two sub-agents and numbered steps. Both show a speed, the speeds add up to the one at the top, and the bar fills as steps finish. Click the speed of the one with sub-agents: each has its own tokens without a "~". When a chat finishes, its line goes and it appears under "Used by finished chats".

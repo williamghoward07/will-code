@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  burnRate,
   fullAllowance,
   groupSteps,
   helperTokensByTask,
+  rateHistory,
   stepProgress,
   type TaskStep,
+  totalOf,
 } from "./burnModel";
 
 const step = (text: string, status: TaskStep["status"]): TaskStep => ({ id: text, text, status });
@@ -57,5 +60,19 @@ describe("fullAllowance", () => {
   it("ignores a count that misses what another computer used", () => {
     expect(fullAllowance(380, 76, 500)).toBe(500);
     expect(fullAllowance(28, 76, 500)).toBeNull();
+  });
+});
+
+describe("rateHistory", () => {
+  it("ends at the speeds shown beside the chats, however long each has run", () => {
+    const now = 1_000_000;
+    const event = (at: number) => ({ at, reread: 6_000, input: 0, output: 0 });
+    const sources = [
+      { startedAt: now - 600_000, events: [event(now - 500_000), event(now - 30_000)] },
+      { startedAt: now - 40_000, events: [event(now - 20_000)] },
+    ];
+    const shown = sources.map((source) => totalOf(burnRate(source.events, source.startedAt, now)));
+    expect(shown).toEqual([50, 100]);
+    expect(totalOf(rateHistory(sources, now).rates.at(-1)!)).toBe(150);
   });
 });

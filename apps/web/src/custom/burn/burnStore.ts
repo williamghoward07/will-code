@@ -2,6 +2,8 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import { shellRuntime, threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
+import { presentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import type { EnvironmentThreadState } from "@t3tools/client-runtime/state/threads";
 import {
   type EnvironmentId,
@@ -23,7 +25,7 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { findLatestTaskList } from "../../session-logic";
 import { environmentThreadShells, environmentThreadStateAtom } from "../../state/threads";
 import { serverEnvironment } from "../../state/server";
-import { createAllowance, type TimeLeft } from "./allowance";
+import { createAllowance, type Limits } from "./allowance";
 import {
   addedByReading,
   addParts,
@@ -37,6 +39,7 @@ import {
   stepProgress,
   type TokenEvent,
   type TokenParts,
+  type TokenSource,
   totalOf,
   usageParts,
 } from "./burnModel";
@@ -67,22 +70,23 @@ export interface BurnAgent {
 
 export interface Burn {
   readonly rate: TokenParts;
-  readonly runningAgents: number;
   readonly agents: ReadonlyArray<BurnAgent>;
-  readonly history: ReadonlyArray<TokenEvent>;
+  readonly history: ReadonlyArray<TokenSource>;
 }
 
 export interface ThreadBurn extends Burn {
   readonly steps: ReadonlyArray<StepGroup>;
   readonly progress: number | null;
+  /** Which colour it has in the bar at the top, or null when it is not in it. */
+  readonly slot: number | null;
 }
 
 export interface BurnSnapshot {
   readonly now: number;
   readonly threads: ReadonlyMap<string, ThreadBurn>;
+  /** Every chat at work, with its sub-agents counted in it. */
   readonly all: Burn;
-  readonly timeLeft: TimeLeft | null;
-  readonly sessionTokens: number;
+  readonly limits: Limits | null;
 }
 
 interface Meter {
@@ -122,18 +126,18 @@ interface Tracked {
   children: ReadonlyArray<Child>;
   lastReading: TokenParts | null;
   lastReadingAt: string | null;
+  slot: number | null;
   endedAt: number | null;
   stop: (() => void) | null;
 }
 
-const EMPTY_BURN: Burn = { rate: NO_TOKENS, runningAgents: 0, agents: [], history: [] };
+const EMPTY_BURN: Burn = { rate: NO_TOKENS, agents: [], history: [] };
 
 const snapshotAtom = Atom.make<BurnSnapshot>({
   now: 0,
   threads: new Map(),
   all: EMPTY_BURN,
-  timeLeft: null,
-  sessionTokens: 0,
+  limits: null,
 }).pipe(Atom.keepAlive, Atom.withLabel("will-code-burn"));
 
 const receiptsAtom = Atom.make<ReadonlyArray<Receipt>>(readReceipts()).pipe(
@@ -581,6 +585,7 @@ function startBurnTracking(): () => void {
       children: [],
       lastReading: existing?.lastReading ?? null,
       lastReadingAt: existing?.lastReadingAt ?? null,
+      slot: null,
       endedAt: null,
       stop: null,
     };
@@ -702,75 +707,76 @@ function startBurnTracking(): () => void {
     return agents;
   };
 
-  const historyOf = (tracked: Tracked, seen: Set<string>): Array<TokenEvent> => {
+  const historyOf = (tracked: Tracked, seen: Set<string>): Array<TokenSource> => {
     if (seen.has(tracked.key)) return [];
     seen.add(tracked.key);
-    const events = [...tracked.main.events];
-    for (const meter of tracked.natives.values()) events.push(...meter.events);
+    const sources: Array<TokenSource> = [tracked.main, ...tracked.natives.values()];
     for (const child of tracked.children) {
       const thread = threads.get(child.key);
-      if (thread) events.push(...historyOf(thread, seen));
+      if (thread) sources.push(...historyOf(thread, seen));
     }
-    return events;
+    return sources;
   };
 
-  const helpersRunning = (agents: ReadonlyArray<BurnAgent>) =>
-    agents.filter((agent) => agent.running && agent.id !== "main").length;
+  /** A chat keeps its colour while it works, whatever the others do. */
+  const slotOf = (tracked: Tracked, running: ReadonlyArray<Tracked>) => {
+    if (tracked.slot === null) {
+      const taken = new Set(running.map(({ slot }) => slot));
+      let slot = 0;
+      while (taken.has(slot)) slot += 1;
+      tracked.slot = slot;
+    }
+    return tracked.slot;
+  };
 
   const publish = () => {
     if (stopped) return;
     const now = Date.now();
     const running = active();
+    const children = new Set(running.flatMap((tracked) => tracked.children.map(({ key }) => key)));
     const snapshotThreads = new Map<string, ThreadBurn>();
-    let allRate = NO_TOKENS;
-    let allHelpers = 0;
     let claudeRate = 0;
     let claudeEnvironmentId: EnvironmentId | null = null;
-    const allAgents: Array<BurnAgent> = [];
-    const allHistory: Array<TokenEvent> = [];
+    const chats: Array<BurnAgent> = [];
+    const history: Array<TokenSource> = [];
     const seenHistory = new Set<string>();
     for (const tracked of running) {
       const agents = agentsOf(tracked, now, new Set());
+      const { rate, total } = sumAgents(agents);
       const steps = groupSteps(currentSteps(tracked.projection));
+      // A sub-agent's own chat is part of the chat that started it.
+      const listed =
+        !children.has(tracked.key) &&
+        isThreadWorking(presentThreadShell(tracked.environmentId, tracked.shell));
       snapshotThreads.set(tracked.key, {
-        rate: sumAgents(agents).rate,
-        runningAgents: helpersRunning(agents),
+        rate,
         agents,
         history: historyOf(tracked, new Set()),
         steps,
         progress: stepProgress(steps),
+        slot: listed ? slotOf(tracked, running) : null,
       });
-
-      const own = [tracked.main, ...shownMeters(tracked)].map((meter) => toAgent(meter, now));
-      const { rate, total } = sumAgents(own);
-      const isChild = tracked.shell.lineage.relationshipToParent === "subagent";
-      allRate = addParts(allRate, rate);
-      allHelpers += helpersRunning(own) + (isChild ? 1 : 0);
       if (isClaude(driverOf(tracked.environmentId, tracked.shell))) {
-        claudeRate += totalOf(rate);
+        const own = [tracked.main, ...shownMeters(tracked)].map((meter) => toAgent(meter, now));
+        claudeRate += totalOf(sumAgents(own).rate);
         claudeEnvironmentId ??= tracked.environmentId;
       }
-      allAgents.push({
+      if (!listed) continue;
+      chats.push({
         id: tracked.key,
         name: tracked.shell.title,
         running: true,
-        estimated: own.some((agent) => agent.estimated),
+        estimated: agents.some((agent) => agent.estimated),
         rate,
         total: totalOf(total) > 0 ? total : null,
       });
-      allHistory.push(...historyOf(tracked, seenHistory));
+      history.push(...historyOf(tracked, seenHistory));
     }
     appAtomRegistry.set(snapshotAtom, {
       now,
       threads: snapshotThreads,
-      all: {
-        rate: allRate,
-        runningAgents: allHelpers,
-        agents: allAgents,
-        history: allHistory,
-      },
-      timeLeft: claudeEnvironmentId && allowance.timeLeft(claudeEnvironmentId, claudeRate, now),
-      sessionTokens: allowance.sessionTokens(),
+      all: { rate: sumAgents(chats).rate, agents: chats, history },
+      limits: claudeEnvironmentId && allowance.limits(claudeEnvironmentId, claudeRate, now),
     });
   };
 
@@ -865,14 +871,3 @@ function startBurnTracking(): () => void {
 export const burnTrackingAtom = Atom.make((get) => {
   get.addFinalizer(startBurnTracking());
 }).pipe(Atom.keepAlive, Atom.withLabel("will-code-burn-tracking"));
-
-const SPLIT_KEY = "will-code:burn-split";
-const splitAtom = Atom.make(localStorage.getItem(SPLIT_KEY) === "1").pipe(
-  Atom.keepAlive,
-  Atom.withLabel("will-code-burn-split"),
-);
-export const useBurnSplit = () => useAtomValue(splitAtom);
-export const setBurnSplit = (split: boolean) => {
-  localStorage.setItem(SPLIT_KEY, split ? "1" : "0");
-  appAtomRegistry.set(splitAtom, split);
-};
