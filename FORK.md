@@ -48,6 +48,7 @@ The result is `apps/web/dist`. In the T3 Code app, Will opens **View → Use Cus
 ## Adding features
 
 - Build each feature on its own branch from `custom`. Merge it into `custom` once Will has tried it.
+- Will's app loads the main checkout's `apps/web/dist` live and reloads when it changes. Build each branch in a separate worktree next to the main checkout, not by switching branches there. Tell Will before you rebuild the main checkout's `dist`, so they can save unsent text.
 - To let Will try a branch before merging, run `vp run dev:web` in that branch's checkout and give them the **Local** URL to paste into **Use Custom Frontend…**. It starts only the interface, with no server. Don't use the other dev commands for this.
 - After merging, rebuild `apps/web` in the main checkout and tell Will to point the app back at its `dist` folder.
 - Put new code in new files, under `apps/web/src/custom/` where possible.
