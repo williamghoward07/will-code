@@ -6,6 +6,7 @@ import {
   type EnvironmentId,
   isListedThreadLineage,
   isProviderNativeSubagentThread,
+  orchestrationV2RunWorkStartedAt,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
@@ -181,6 +182,24 @@ const newestRun = (projection: Projection) =>
     null,
   );
 
+/** Background agents reporting back start a new run, but it carries on the same task. */
+const isSameTask = (run: Projection["runs"][number], newest: Projection["runs"][number]) =>
+  orchestrationV2RunWorkStartedAt(run).epochMilliseconds >=
+  orchestrationV2RunWorkStartedAt(newest).epochMilliseconds;
+
+/** The step list of the task under way, or nothing when the newest list is an earlier task's. */
+function currentSteps(projection: Projection | null) {
+  const run = projection && newestRun(projection);
+  const latest = findLatestTaskList(projection);
+  if (!projection || !run || latest === null) return [];
+  const reporterId = latest.reportedByRunId ?? latest.runId;
+  const reporter = projection.runs.find(({ id }) => id === reporterId);
+  if (!reporter || !isSameTask(reporter, run)) return [];
+  // The stored list, because findLatestTaskList resets running steps while a chat waits for agents.
+  const stored = projection.plans.find((plan) => plan.id === latest.id);
+  return stored?.kind === "todo_list" ? stored.steps : [];
+}
+
 function createMeter(id: string, name: string, startedAt: number): Meter {
   return {
     id,
@@ -223,6 +242,20 @@ const sumAgents = (agents: ReadonlyArray<BurnAgent>) => ({
   total: agents.reduce((sum, agent) => addParts(sum, agent.total ?? NO_TOKENS), NO_TOKENS),
 });
 
+/** What one run of a chat used. */
+interface RunUsage {
+  main: number;
+  /** Its helpers by the provider's own count, and by ours. They cover the same agents. */
+  reported: number;
+  counted: number;
+  /** T3's delegated tasks, which the provider never counts. */
+  delegated: number;
+}
+
+const runTokens = (run: RunUsage) => run.main + Math.max(run.reported, run.counted) + run.delegated;
+
+const sumOf = (values: ReadonlyArray<number>) => values.reduce((sum, value) => sum + value, 0);
+
 function turnTotals(turns: ReadonlyArray<OrchestrationV2ProviderTurn>) {
   let main = NO_TOKENS;
   let helpers = 0;
@@ -259,7 +292,11 @@ function settledProjection(
         if (!AsyncResult.isSuccess(result)) return;
         latest = Option.getOrNull(result.value.data);
         if (result.value.status !== "live" || latest === null) return;
-        if (!latest.runs.some((run) => isLive(run.status))) finish();
+        // Codex's own sub-agents have turns without runs.
+        const working =
+          latest.runs.some((run) => isLive(run.status)) ||
+          latest.providerTurns.some(({ status }) => status === "pending" || status === "running");
+        if (!working) finish();
       },
       { immediate: true },
     );
@@ -417,74 +454,97 @@ function startBurnTracking(): () => void {
   const finish = async (tracked: Tracked) => {
     tracked.stop?.();
     tracked.stop = null;
+    // Only the counts are needed from here on.
+    const lastSeen = tracked.projection;
+    tracked.projection = null;
     if (!isListedThreadLineage(tracked.shell.lineage)) return;
     // The chat can start again while this waits; that task's end then writes the receipt.
     const isCurrent = () => !stopped && threads.get(tracked.key) === tracked;
     const projection =
-      (await settledProjection(tracked.environmentId, tracked.threadId)) ?? tracked.projection;
+      (await settledProjection(tracked.environmentId, tracked.threadId)) ?? lastSeen;
     await readLogs([...tracked.natives.values()]);
     if (!isCurrent() || projection === null) return;
 
     const runOf = new Map(projection.attempts.map((attempt) => [attempt.id, attempt.runId]));
-    const own = turnTotals(projection.providerTurns);
-    // The provider's own count and ours cover the same agents, so each task takes the larger.
-    const reported = new Map<string | null, number>();
-    const counted = new Map<string | null, number>();
-    const addTo = (sums: Map<string | null, number>, runId: string | null, tokens: number) =>
-      sums.set(runId, (sums.get(runId) ?? 0) + tokens);
-    for (const turn of projection.providerTurns) {
-      const runId = (turn.runAttemptId && runOf.get(turn.runAttemptId)) ?? null;
-      addTo(reported, runId, turnTotals([turn]).helpers);
-    }
+    const usage = new Map<string, RunUsage>();
+    const usageOf = (runId: string | null) => {
+      const key = runId ?? "";
+      const known = usage.get(key) ?? { main: 0, reported: 0, counted: 0, delegated: 0 };
+      usage.set(key, known);
+      return known;
+    };
     const helpers: Array<{ readonly name: string; readonly tokens: number }> = [];
-    let parts = own.main;
-    let helperTokens = 0;
+    let parts = NO_TOKENS;
+    let mainTokens = 0;
+    for (const turn of projection.providerTurns) {
+      const used = turnTotals([turn]);
+      const run = usageOf((turn.runAttemptId && runOf.get(turn.runAttemptId)) ?? null);
+      run.main += totalOf(used.main);
+      run.reported += used.helpers;
+      parts = addParts(parts, used.main);
+      mainTokens += totalOf(used.main);
+    }
     for (const meter of tracked.natives.values()) {
       const tokens = totalOf(meter.total);
       if (tokens === 0) continue;
       parts = addParts(parts, meter.total);
-      addTo(counted, meter.runId, tokens);
+      usageOf(meter.runId).counted += tokens;
       helpers.push({ name: meter.name, tokens });
     }
-    for (const agent of projection.subagents) {
-      if (!countsInOwnThread(agent) || agent.childThreadId === null) continue;
-      const child = await settledProjection(tracked.environmentId, agent.childThreadId);
+    // An agent used again is listed again, with the same thread and so the same tokens.
+    const byThread = new Map(
+      projection.subagents
+        .filter(countsInOwnThread)
+        .map((agent) => [agent.childThreadId, agent] as const),
+    );
+    for (const [childThreadId, agent] of byThread) {
+      if (childThreadId === null) continue;
+      const child = await settledProjection(tracked.environmentId, childThreadId);
       if (child === null) continue;
       const used = turnTotals(child.providerTurns);
       const tokens = totalOf(used.main) + used.helpers;
       parts = addParts(parts, used.main);
-      if (agent.origin === "app_owned") helperTokens += tokens;
-      else addTo(counted, agent.runId, tokens);
+      usageOf(agent.runId)[agent.origin === "app_owned" ? "delegated" : "counted"] += tokens;
       helpers.push({ name: agent.title ?? "Sub-agent", tokens });
     }
-    for (const runId of new Set([...reported.keys(), ...counted.keys()])) {
-      helperTokens += Math.max(reported.get(runId) ?? 0, counted.get(runId) ?? 0);
-    }
     if (!isCurrent()) return;
-    const mainTokens = totalOf(own.main) || totalOf(tracked.main.total);
-    if (mainTokens + helperTokens === 0) return;
-
     const run = newestRun(projection);
-    const last = turnTotals(
-      projection.providerTurns.filter(
-        (turn) => turn.runAttemptId !== null && runOf.get(turn.runAttemptId) === run?.id,
-      ),
-    );
-    const receipts = withReceipt(appAtomRegistry.get(receiptsAtom), {
+    if (mainTokens === 0) {
+      mainTokens = totalOf(tracked.main.total);
+      usageOf(run?.id ?? null).main = mainTokens;
+    }
+    const seenRuns = Object.fromEntries([...usage].map(([id, used]) => [id, runTokens(used)]));
+    const seenTokens = sumOf(Object.values(seenRuns));
+    if (seenTokens === 0) return;
+
+    const receipts = appAtomRegistry.get(receiptsAtom);
+    // The server sends only a long chat's newest runs, so the last receipt supplies the older ones.
+    const runs = {
+      ...receipts.find((receipt) => receipt.key === tracked.key)?.runs,
+      ...seenRuns,
+    };
+    const updated = withReceipt(receipts, {
       key: tracked.key,
       environmentId: tracked.environmentId,
       threadId: tracked.threadId,
       title: tracked.shell.title,
       finishedAt: tracked.endedAt ?? Date.now(),
-      tokens: mainTokens + helperTokens,
-      lastTaskTokens: totalOf(last.main) + last.helpers,
-      summary: receiptSummary({ parts, mainTokens, helperTokens, helpers }),
+      runs,
+      tokens: sumOf(Object.values(runs)),
+      lastTaskTokens: sumOf(
+        projection.runs
+          .filter((other) => run !== null && isSameTask(other, run))
+          .map((other) => seenRuns[other.id] ?? 0),
+      ),
+      summary: receiptSummary({
+        parts,
+        mainTokens,
+        helperTokens: seenTokens - mainTokens,
+        helpers,
+      }),
     });
-    saveReceipts(receipts);
-    appAtomRegistry.set(receiptsAtom, receipts);
-    // Only the counts are needed from here on.
-    tracked.projection = null;
-    for (const meter of tracked.natives.values()) meter.log = null;
+    saveReceipts(updated);
+    appAtomRegistry.set(receiptsAtom, updated);
   };
 
   const track = (environmentId: EnvironmentId, shell: OrchestrationV2ThreadShell) => {
@@ -653,17 +713,13 @@ function startBurnTracking(): () => void {
     let allRate = NO_TOKENS;
     let allHelpers = 0;
     let claudeRate = 0;
+    let claudeEnvironmentId: EnvironmentId | null = null;
     const allAgents: Array<BurnAgent> = [];
     const allHistory: Array<TokenEvent> = [];
     const seenHistory = new Set<string>();
     for (const tracked of running) {
       const agents = agentsOf(tracked, now, new Set());
-      const tasks = findLatestTaskList(tracked.projection);
-      const run = tracked.projection ? newestRun(tracked.projection) : null;
-      // A list the last task left behind says nothing about this one.
-      const steps = groupSteps(
-        tasks !== null && (tasks.reportedByRunId ?? tasks.runId) === run?.id ? tasks.steps : [],
-      );
+      const steps = groupSteps(currentSteps(tracked.projection));
       snapshotThreads.set(tracked.key, {
         rate: sumAgents(agents).rate,
         runningAgents: helpersRunning(agents),
@@ -680,6 +736,7 @@ function startBurnTracking(): () => void {
       allHelpers += helpersRunning(own) + (isChild ? 1 : 0);
       if (isClaude(driverOf(tracked.environmentId, tracked.shell))) {
         claudeRate += totalOf(rate);
+        claudeEnvironmentId ??= tracked.environmentId;
       }
       allAgents.push({
         id: tracked.key,
@@ -700,7 +757,7 @@ function startBurnTracking(): () => void {
         agents: allAgents,
         history: allHistory,
       },
-      timeLeft: running[0] ? allowance.timeLeft(running[0].environmentId, claudeRate, now) : null,
+      timeLeft: claudeEnvironmentId && allowance.timeLeft(claudeEnvironmentId, claudeRate, now),
       sessionTokens: allowance.sessionTokens(),
     });
   };
@@ -733,7 +790,8 @@ function startBurnTracking(): () => void {
         }
       }
     }
-    if (running[0]) void allowance.measure(running[0].environmentId, now);
+    const claude = running.find((thread) => isClaude(driverOf(thread.environmentId, thread.shell)));
+    if (claude) void allowance.measure(claude.environmentId, now);
     if (!readingLogs && now - lastLogsAt >= LOG_EVERY_MS) {
       lastLogsAt = now;
       readingLogs = true;

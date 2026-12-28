@@ -12,6 +12,8 @@ export interface Receipt {
   readonly threadId: string;
   readonly title: string;
   readonly finishedAt: number;
+  /** Tokens by run, kept so that a long chat's older runs stay in its total. */
+  readonly runs: Readonly<Record<string, number>>;
   /** Everything the chat has used, its sub-agents included. */
   readonly tokens: number;
   readonly lastTaskTokens: number;
