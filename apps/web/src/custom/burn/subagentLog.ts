@@ -18,7 +18,7 @@ export function claudeSubagentLogPath(cwd: string, sessionId: string, agentId: s
 const count = (value: unknown) => (typeof value === "number" && value > 0 ? value : 0);
 
 /** Turns log lines into token events. One reply spans several lines that repeat its usage. */
-export function createLogParser() {
+function createLogParser() {
   const seen = new Map<string, TokenParts>();
   return (text: string): ReadonlyArray<TokenEvent> => {
     const events: Array<TokenEvent> = [];

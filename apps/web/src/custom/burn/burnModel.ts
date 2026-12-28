@@ -21,7 +21,7 @@ export const addParts = (a: TokenParts, b: TokenParts): TokenParts => ({
   output: a.output + b.output,
 });
 
-export const scaleParts = (parts: TokenParts, by: number): TokenParts => ({
+const scaleParts = (parts: TokenParts, by: number): TokenParts => ({
   reread: parts.reread * by,
   input: parts.input * by,
   output: parts.output * by,

@@ -242,8 +242,8 @@ const sumAgents = (agents: ReadonlyArray<BurnAgent>) => ({
   total: agents.reduce((sum, agent) => addParts(sum, agent.total ?? NO_TOKENS), NO_TOKENS),
 });
 
-/** What one run of a chat used. */
-interface RunUsage {
+/** What one task in a chat used. */
+interface TaskUsage {
   main: number;
   /** Its helpers by the provider's own count, and by ours. They cover the same agents. */
   reported: number;
@@ -252,7 +252,8 @@ interface RunUsage {
   delegated: number;
 }
 
-const runTokens = (run: RunUsage) => run.main + Math.max(run.reported, run.counted) + run.delegated;
+const taskTokens = (task: TaskUsage) =>
+  task.main + Math.max(task.reported, task.counted) + task.delegated;
 
 const sumOf = (values: ReadonlyArray<number>) => values.reduce((sum, value) => sum + value, 0);
 
@@ -466,9 +467,18 @@ function startBurnTracking(): () => void {
     if (!isCurrent() || projection === null) return;
 
     const runOf = new Map(projection.attempts.map((attempt) => [attempt.id, attempt.runId]));
-    const usage = new Map<string, RunUsage>();
+    // By task, not run: the provider books a background agent to the run that hears back from it.
+    const taskOf = new Map<string | null, string>(
+      projection.runs.map((run) => [
+        run.id,
+        `${orchestrationV2RunWorkStartedAt(run).epochMilliseconds}`,
+      ]),
+    );
+    // The server sends only a long chat's newest runs; the last receipt has the older tasks.
+    const isOlder = (runId: string | null) => runId !== null && !taskOf.has(runId);
+    const usage = new Map<string, TaskUsage>();
     const usageOf = (runId: string | null) => {
-      const key = runId ?? "";
+      const key = taskOf.get(runId) ?? "";
       const known = usage.get(key) ?? { main: 0, reported: 0, counted: 0, delegated: 0 };
       usage.set(key, known);
       return known;
@@ -478,15 +488,15 @@ function startBurnTracking(): () => void {
     let mainTokens = 0;
     for (const turn of projection.providerTurns) {
       const used = turnTotals([turn]);
-      const run = usageOf((turn.runAttemptId && runOf.get(turn.runAttemptId)) ?? null);
-      run.main += totalOf(used.main);
-      run.reported += used.helpers;
+      const task = usageOf((turn.runAttemptId && runOf.get(turn.runAttemptId)) ?? null);
+      task.main += totalOf(used.main);
+      task.reported += used.helpers;
       parts = addParts(parts, used.main);
       mainTokens += totalOf(used.main);
     }
     for (const meter of tracked.natives.values()) {
       const tokens = totalOf(meter.total);
-      if (tokens === 0) continue;
+      if (tokens === 0 || isOlder(meter.runId)) continue;
       parts = addParts(parts, meter.total);
       usageOf(meter.runId).counted += tokens;
       helpers.push({ name: meter.name, tokens });
@@ -498,7 +508,7 @@ function startBurnTracking(): () => void {
         .map((agent) => [agent.childThreadId, agent] as const),
     );
     for (const [childThreadId, agent] of byThread) {
-      if (childThreadId === null) continue;
+      if (childThreadId === null || isOlder(agent.runId)) continue;
       const child = await settledProjection(tracked.environmentId, childThreadId);
       if (child === null) continue;
       const used = turnTotals(child.providerTurns);
@@ -508,34 +518,29 @@ function startBurnTracking(): () => void {
       helpers.push({ name: agent.title ?? "Sub-agent", tokens });
     }
     if (!isCurrent()) return;
-    const run = newestRun(projection);
+    const last = usageOf(newestRun(projection)?.id ?? null);
     if (mainTokens === 0) {
       mainTokens = totalOf(tracked.main.total);
-      usageOf(run?.id ?? null).main = mainTokens;
+      last.main = mainTokens;
     }
-    const seenRuns = Object.fromEntries([...usage].map(([id, used]) => [id, runTokens(used)]));
-    const seenTokens = sumOf(Object.values(seenRuns));
+    const seenTasks = Object.fromEntries([...usage].map(([key, used]) => [key, taskTokens(used)]));
+    const seenTokens = sumOf(Object.values(seenTasks));
     if (seenTokens === 0) return;
 
     const receipts = appAtomRegistry.get(receiptsAtom);
-    // The server sends only a long chat's newest runs, so the last receipt supplies the older ones.
-    const runs = {
-      ...receipts.find((receipt) => receipt.key === tracked.key)?.runs,
-      ...seenRuns,
-    };
+    const tasks = { ...receipts.find((receipt) => receipt.key === tracked.key)?.tasks };
+    for (const [key, tokens] of Object.entries(seenTasks)) {
+      tasks[key] = Math.max(tasks[key] ?? 0, tokens);
+    }
     const updated = withReceipt(receipts, {
       key: tracked.key,
       environmentId: tracked.environmentId,
       threadId: tracked.threadId,
       title: tracked.shell.title,
       finishedAt: tracked.endedAt ?? Date.now(),
-      runs,
-      tokens: sumOf(Object.values(runs)),
-      lastTaskTokens: sumOf(
-        projection.runs
-          .filter((other) => run !== null && isSameTask(other, run))
-          .map((other) => seenRuns[other.id] ?? 0),
-      ),
+      tasks,
+      tokens: sumOf(Object.values(tasks)),
+      lastTaskTokens: taskTokens(last),
       summary: receiptSummary({
         parts,
         mainTokens,

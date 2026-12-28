@@ -27,7 +27,7 @@ export interface TimeLeft {
 }
 
 /** The allowance that runs out first at this speed. */
-export function timeLeft(
+function timeLeft(
   windows: ReadonlyArray<AllowanceWindow>,
   tokensOf: (kind: WindowKind) => number,
   rate: number,
