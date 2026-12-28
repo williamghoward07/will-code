@@ -90,11 +90,13 @@ The installed app updates itself, so the fork can fall behind it. If the interfa
 
 ## Upstream files we edit
 
-| File                                                | Our edit                                     |
-| --------------------------------------------------- | -------------------------------------------- |
-| `AGENTS.md`                                         | One line at the end that points to this file |
-| `README.md`                                         | A note at the top saying this is a fork      |
-| `apps/web/src/components/sidebar/SidebarChrome.tsx` | Imports and shows the sidebar label          |
+| File                                                   | Our edit                                                   |
+| ------------------------------------------------------ | ---------------------------------------------------------- |
+| `AGENTS.md`                                            | One line at the end that points to this file               |
+| `README.md`                                            | A note at the top saying this is a fork                    |
+| `apps/web/src/components/sidebar/SidebarChrome.tsx`    | Imports and shows the sidebar label                        |
+| `apps/web/src/components/Sidebar.tsx`                  | Imports and shows the burn summary at the top              |
+| `apps/web/src/components/sidebar/SidebarThreadRow.tsx` | Imports the burn panel and shows it under both row layouts |
 
 ## Features
 
@@ -111,3 +113,11 @@ For each feature, record:
 - **Our files:** `apps/web/src/custom/ForkLabel.tsx`
 - **Upstream files it edits:** `apps/web/src/components/sidebar/SidebarChrome.tsx`
 - **How to check it works:** open the app with the sidebar showing. The label is beside the name, and isn't cut off when the sidebar is at its narrowest.
+
+### Burn dial, step progress and usage receipts
+
+- **What it does:** under each running chat, shows a progress bar from the agent's step list and a dial from 1 to 10 for how fast it uses tokens. The top of the sidebar has the same dial for everything running, how long the allowance lasts, and what finished chats used. Clicking a dial opens a chart and a list of every agent.
+- **Our files:** `apps/web/src/custom/burn/`
+- **Upstream files it edits:** `apps/web/src/components/Sidebar.tsx`, `apps/web/src/components/sidebar/SidebarThreadRow.tsx`
+- **What it relies on:** T3's server drops the token counts of Claude's own sub-agents, so `subagentLog.ts` reads them from Claude Code's log files. If an update moves those files, sub-agents show "~" estimates. The progress bar needs Claude to keep a step list, which each computer turns on in `~/.claude/settings.json` (`CLAUDE_CODE_ENABLE_TODO_TOOLS` and a `UserPromptSubmit` reminder) and `~/.claude/CLAUDE.md` ("Progress steps").
+- **How to check it works:** start a Claude chat that uses two sub-agents at once and has numbered steps. The bar fills as steps finish, the counter on the right of the dial shows 2, and each sub-agent in the opened list has its own tokens without a "~". When the chat finishes, its bar and dial go, and it appears under "Used by finished chats".

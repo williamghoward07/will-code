@@ -3,6 +3,8 @@ import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
+// FORK: burn dial
+import { ThreadBurnPanel } from "../../custom/burn/ThreadBurnPanel";
 import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import { formatWorktreePathForDisplay } from "../../worktreeCleanup";
@@ -2163,6 +2165,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           </div>
           {multiline ? metaLine : null}
         </ThreadHoverCardTrigger>
+        {/* FORK: burn dial */}
+        <ThreadBurnPanel thread={thread} />
       </li>
     );
   }
@@ -2353,6 +2357,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           {metaLine}
         </div>
       </ThreadHoverCardTrigger>
+      {/* FORK: burn dial */}
+      <ThreadBurnPanel thread={thread} />
     </li>
   );
 });
