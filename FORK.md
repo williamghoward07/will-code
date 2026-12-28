@@ -32,12 +32,15 @@ gh repo set-default williamghoward07/will-code
 git config user.email "$(gh api user --jq '"\(.id)+\(.login)@users.noreply.github.com"')"
 ```
 
-The project needs [Vite+](https://viteplus.dev/guide/) (`vp`), which also supplies the right Node version. Install it as described in [docs/operations/00_development.md](docs/operations/00_development.md#first-checkout), which covers Windows too. If `vp` isn't found on the Mac, load it with `. ~/.config/vite-plus/env`. Then build the interface:
+The project needs [Vite+](https://viteplus.dev/guide/) (`vp`). Install it as described in [docs/operations/00_development.md](docs/operations/00_development.md#first-checkout), which covers Windows too. If `vp` isn't found on the Mac, load it with `. ~/.config/vite-plus/env`.
+
+On Will's Mac, `vp` uses the Node version from nvm by default, so that Will's other projects aren't affected. That isn't the version this project pins. Run every `vp` command in this repo, including `vp run dev:web` and `vp run check`, through `vp env exec` with the pinned version. To build the interface, from the repo root:
 
 ```sh
-vp i
+NODE=$(node -p "require('./package.json').engines.node")
+vp env exec --node "$NODE" vp i
 cd apps/web
-vp build
+vp env exec --node "$NODE" vp build
 ```
 
 The result is `apps/web/dist`. In the T3 Code app, Will opens **View → Use Custom Frontend…**, pastes the full path to that folder and chooses **Trust and Use**. **View → Restore Bundled Frontend** goes back to the normal interface. The official guide is [docs/user/custom-frontends.md](docs/user/custom-frontends.md).
