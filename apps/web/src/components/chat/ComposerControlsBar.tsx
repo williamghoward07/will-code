@@ -31,6 +31,8 @@ import {
 } from "./ComposerModelEffort";
 import type { useComposerProviderModel } from "./useComposerProviderModel";
 import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
+// FORK: effort slider
+import { EffortSlider, hasEffortSlider } from "../../custom/effortSlider/EffortSlider";
 
 /**
  * The composer footer controls: the model picker (which also holds effort, speed and
@@ -166,7 +168,15 @@ export function ComposerControlsBar(props: {
     promptUltrathink,
     onPromptEdit,
   });
-  const effort = describeComposerEffort(traitsInput, props.effortDisplay, controlSize, m);
+  // FORK: effort slider
+  const showEffortSlider = multipleModelSelections === null && hasEffortSlider(traitsInput);
+  const effort = describeComposerEffort(
+    traitsInput,
+    props.effortDisplay,
+    controlSize,
+    m,
+    showEffortSlider,
+  );
   const restingBlockDefs = showModeBlock
     ? [
         {
@@ -269,6 +279,15 @@ export function ComposerControlsBar(props: {
   ) : (
     <>
       {composerModelPicker}
+      {/* FORK: effort slider */}
+      {showEffortSlider && traitsInput ? (
+        <EffortSlider
+          traits={traitsInput}
+          size={controlSize}
+          hidden={composerControlsHidden}
+          disabled={providerCatalogPending || isSendBusy}
+        />
+      ) : null}
 
       <>
         {restingBlockDefs.map((def, index) => {

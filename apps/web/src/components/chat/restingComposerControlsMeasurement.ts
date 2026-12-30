@@ -86,7 +86,10 @@ export function measureRestingComposerControls(
   const separator = controls.querySelector<HTMLElement>("[data-resting-controls-separator]");
   const separatorWidth = separator ? elementOuterWidth(separator) : 0;
   const overflow = controls.querySelector<HTMLElement>("[data-resting-controls-overflow]");
-  const separatorAndGapWidth = separatorWidth > 0 ? separatorWidth + gap : 0;
+  // FORK: the effort slider's button always shows, so it counts as fixed width.
+  const slider = controls.querySelector<HTMLElement>("[data-effort-slider]");
+  const sliderWidth = slider ? elementOuterWidth(slider) + gap : 0;
+  const separatorAndGapWidth = (separatorWidth > 0 ? separatorWidth + gap : 0) + sliderWidth;
   const blocks = Array.from(controls.querySelectorAll<HTMLElement>("[data-resting-block]"));
   const widths = blocks.map(controlBlockWidths);
   return {

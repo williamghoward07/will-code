@@ -89,6 +89,8 @@ export function describeComposerEffort(
   effortDisplay: EffortDisplay,
   size: ComposerControlSize,
   resolve: MessageResolver = mSource,
+  // FORK: the effort slider beside the trigger names the level instead.
+  levelShownInSlider = false,
 ): { suffix: ReactNode; detail: string | null } {
   if (!traits) return { suffix: null, detail: null };
   const visibility = getTraitsSectionVisibility({ ...traits, resolve });
@@ -109,9 +111,10 @@ export function describeComposerEffort(
     resolve,
   );
   // The same reasoning control the column lists, wherever the agent put it among its options.
-  const reasoning =
-    columnControls(visibility.selectDescriptors, visibility.booleanDescriptors).effort
-      ?.descriptor ?? null;
+  const reasoning = levelShownInSlider
+    ? null
+    : (columnControls(visibility.selectDescriptors, visibility.booleanDescriptors).effort
+        ?.descriptor ?? null);
   const ultrathink = visibility.ultrathinkPromptControlled && reasoning === primary;
   const glyph =
     reasoning?.type === "select"
