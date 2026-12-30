@@ -2,19 +2,13 @@ import {
   isReasoningSelect,
   selectableProviderOptionChoices,
 } from "@t3tools/client-runtime/model-traits";
-import { useMessages } from "gt-react";
-import { type CSSProperties, useRef } from "react";
+import type { CSSProperties } from "react";
 
-import { ComposerControl, type ComposerControlSize } from "~/components/chat/ComposerControl";
-import { useComposerMenuProps } from "~/components/chat/composerEventScope";
 import {
   getTraitsSectionVisibility,
   type TraitsSelectionInput,
-  ULTRATHINK_IN_BODY_NOTE,
   useTraitsSelection,
 } from "~/components/chat/TraitsPicker";
-import { useComposerMenuState } from "~/components/chat/useComposerMenuState";
-import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 
 /** The levels a slider can cover, or null when the model has fewer than two to choose from. */
 function sliderLevels(visibility: ReturnType<typeof getTraitsSectionVisibility>) {
@@ -28,18 +22,9 @@ export function hasEffortSlider(traits: TraitsSelectionInput | null): boolean {
   return traits !== null && sliderLevels(getTraitsSectionVisibility(traits)) !== null;
 }
 
-/** Names the effort level beside the model; clicking it opens a slider over the levels. */
-export function EffortSlider(props: {
-  traits: TraitsSelectionInput;
-  size: ComposerControlSize;
-  hidden: boolean;
-  disabled: boolean;
-}) {
+/** A slider over the effort levels, in the message box beside the model name. */
+export function EffortSlider(props: { traits: TraitsSelectionInput; disabled: boolean }) {
   const traits = useTraitsSelection(props.traits);
-  const messages = useMessages();
-  const menuProps = useComposerMenuProps();
-  const [open, setOpen] = useComposerMenuState(props.hidden || props.disabled);
-  const inputRef = useRef<HTMLInputElement>(null);
   const levels = sliderLevels(traits);
   if (!levels) return null;
   const { descriptor, choices } = levels;
@@ -58,85 +43,45 @@ export function EffortSlider(props: {
   const label = ultrathink ? "Ultrathink" : (traits.currentLabel(descriptor) ?? descriptor.label);
   const ratio = index / last;
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={
-          <ComposerControl
-            data-effort-slider
-            size={props.size}
-            disabled={props.disabled}
-            aria-label={`${descriptor.label}: ${label}`}
-            className="data-popup-open:bg-accent data-popup-open:text-foreground"
-          />
-        }
+    <div
+      data-effort-slider
+      className="flex shrink-0 items-center gap-2 px-1.5 text-muted-foreground text-xs"
+    >
+      {/* Every level is laid out in one cell, so the label keeps the widest one's width. */}
+      <span
+        aria-hidden="true"
+        className="grid justify-items-end whitespace-nowrap @max-[400px]/composer-surface:hidden"
       >
-        {/* Every level is laid out in one cell, so the button keeps the widest one's width. */}
-        <span className="grid justify-items-center">
-          {choices.map((choice) => (
-            <span
-              key={choice.id}
-              aria-hidden="true"
-              data-composer-control-label
-              className="invisible col-start-1 row-start-1"
-            >
-              {choice.label}
-            </span>
-          ))}
-          <span data-composer-control-label className="col-start-1 row-start-1">
-            {label}
+        {choices.map((choice) => (
+          <span key={choice.id} className="invisible col-start-1 row-start-1">
+            {choice.label}
           </span>
-        </span>
-      </PopoverTrigger>
-      <PopoverPopup
-        side="top"
-        align="center"
-        width="sm"
-        padding="compact"
-        {...menuProps}
-        initialFocus={inputRef}
-      >
-        <div className="flex items-center justify-between gap-2 text-sm">
-          <span className="text-muted-foreground">{descriptor.label}</span>
-          <span className="font-medium">{label}</span>
-        </div>
-        <input
-          ref={inputRef}
-          type="range"
-          className="settings-slider mt-1 block w-full disabled:cursor-not-allowed disabled:opacity-64"
-          aria-label={descriptor.label}
-          aria-valuetext={label}
-          min={0}
-          max={last}
-          step={1}
-          value={index}
-          disabled={locked}
-          style={
-            {
-              "--settings-slider-progress": `${ratio * 100}%`,
-              "--settings-slider-fill-offset": `${0.5 - ratio}rem`,
-            } as CSSProperties
-          }
-          onChange={(event) => {
-            const next = choices[event.currentTarget.valueAsNumber];
-            if (next) traits.changeSelect(descriptor, next.id);
-          }}
-        />
-        <div aria-hidden="true" className="flex justify-between px-1.5">
-          {choices.map((choice) => (
-            <span key={choice.id} className="size-1 rounded-full bg-muted-foreground/50" />
-          ))}
-        </div>
-        <div className="mt-1 flex justify-between text-muted-foreground text-xs">
-          {locked ? (
-            messages(ULTRATHINK_IN_BODY_NOTE)
-          ) : (
-            <>
-              <span>{choices[0]?.label}</span>
-              <span>{choices[last]?.label}</span>
-            </>
-          )}
-        </div>
-      </PopoverPopup>
-    </Popover>
+        ))}
+        <span className="col-start-1 row-start-1">{label}</span>
+      </span>
+      <input
+        type="range"
+        className="settings-slider w-24 @max-[480px]/composer-surface:w-16 disabled:cursor-not-allowed disabled:opacity-64"
+        aria-label={descriptor.label}
+        aria-valuetext={label}
+        min={0}
+        max={last}
+        step={1}
+        value={index}
+        disabled={props.disabled || locked}
+        style={
+          {
+            "--settings-slider-progress": `${ratio * 100}%`,
+            "--settings-slider-fill-offset": `${0.5 - ratio}rem`,
+          } as CSSProperties
+        }
+        // A focused slider would swallow typing; without focus, keys go to the message box.
+        onPointerUp={(event) => event.currentTarget.blur()}
+        onChange={(event) => {
+          const next = choices[event.currentTarget.valueAsNumber];
+          if (next) traits.changeSelect(descriptor, next.id);
+        }}
+      />
+    </div>
   );
 }

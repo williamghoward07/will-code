@@ -55,7 +55,7 @@ function Harness() {
   };
   return (
     <div className="flex h-80 items-end justify-center p-4">
-      <EffortSlider traits={traits} size="sm" hidden={false} disabled={false} />
+      <EffortSlider traits={traits} disabled={false} />
       <output>{JSON.stringify(options)}</output>
       <p data-testid="suffix">
         {describeComposerEffort(traits, "label", "sm", undefined, hasEffortSlider(traits)).suffix}
@@ -68,8 +68,9 @@ it("changes the effort level from the slider and leaves the word off the model b
   await using screen = await render(<Harness />, { router: false }); // no routes involved
   await expect.element(screen.getByTestId("suffix")).toHaveTextContent("");
 
-  await userEvent.click(screen.getByRole("button", { name: "Reasoning: Medium" }));
   const slider = page.getByRole("slider", { name: "Reasoning" });
+  await expect.element(slider).toHaveAttribute("aria-valuetext", "Medium");
+  await userEvent.tab();
   await expect.element(slider).toHaveFocus();
   await userEvent.keyboard("{ArrowRight}{ArrowRight}");
   await expect.element(slider).toHaveAttribute("aria-valuetext", "Extra High");
@@ -80,6 +81,4 @@ it("changes the effort level from the slider and leaves the word off the model b
   // Ultrathink is typed, not picked, so the top of the slider is Max.
   await userEvent.keyboard("{End}");
   await expect.element(slider).toHaveAttribute("aria-valuetext", "Max");
-  await userEvent.keyboard("{Escape}");
-  await expect.element(slider).not.toBeInTheDocument();
 });
