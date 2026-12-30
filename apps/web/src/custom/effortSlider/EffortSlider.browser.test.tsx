@@ -44,8 +44,9 @@ const models: ReadonlyArray<ServerProviderModel> = [
   },
 ];
 
-function Harness() {
+function Harness(props: { draftId?: string; promptUltrathink?: "prefix" }) {
   const [options, setOptions] = useState<ReadonlyArray<ProviderOptionSelection>>([]);
+  const [typed, setTyped] = useState(props.promptUltrathink);
   const traits: TraitsSelectionInput = {
     provider: ProviderDriverKind.make("claudeAgent"),
     instanceId: ProviderInstanceId.make("claudeAgent"),
@@ -53,10 +54,16 @@ function Harness() {
     model: "opus",
     modelOptions: options,
     onModelOptionsChange: (next) => setOptions(next ?? []),
+    promptUltrathink: typed ?? "none",
+    onPromptEdit: () => setTyped(undefined),
+    ...(props.draftId ? ({ draftId: props.draftId } as object) : {}),
   };
   return (
     <div className="flex h-80 items-end justify-center p-4">
       <EffortSlider traits={traits} disabled={false} />
+      <button type="button" onClick={() => setOptions([{ id: "effort", value: "max" }])}>
+        Menu max
+      </button>
       <output>{JSON.stringify(options)}</output>
       <p data-testid="suffix">
         {describeComposerEffort(traits, "label", "sm", undefined, hasEffortSlider(traits)).suffix}
@@ -94,4 +101,29 @@ it("turns Ultracode on and off without marking the model button", async () => {
   expect(screen.getByTestId("suffix").element().querySelector("svg")).toBeNull();
   await userEvent.click(button);
   await expect.element(button).toHaveAttribute("aria-pressed", "false");
+});
+
+const animating = () => document.querySelector(".effort-slider-burst") !== null;
+
+it("animates on arriving at the top level by any route, but not on opening a chat already there", async () => {
+  await using screen = await render(<Harness draftId="a" />, { router: false }); // no routes involved
+  expect(animating()).toBe(false);
+  await userEvent.click(screen.getByRole("button", { name: "Menu max" }));
+  await expect.poll(animating).toBe(true);
+  await screen.rerender(<Harness draftId="b" />);
+  await expect.poll(animating).toBe(false);
+});
+
+it("picks the top level with a click while a typed Ultrathink holds the thumb there", async () => {
+  await using screen = await render(<Harness promptUltrathink="prefix" />, { router: false }); // no routes involved
+  const slider = page.getByRole("slider", { name: "Reasoning" });
+  await expect.element(slider).toHaveAttribute("aria-valuetext", "Ultrathink");
+  const { width, height } = slider.element().getBoundingClientRect();
+  await userEvent.click(slider, { position: { x: width - 8, y: height / 2 } });
+  await expect.element(slider).toHaveAttribute("aria-valuetext", "Max");
+  await expect
+    .element(screen.getByRole("status"))
+    .toHaveTextContent(`[{"id":"effort","value":"max"}]`);
+  // Focus rests on the wrapper, which is no control, so typing reaches the message box.
+  expect(document.activeElement?.hasAttribute("data-effort-slider")).toBe(true);
 });

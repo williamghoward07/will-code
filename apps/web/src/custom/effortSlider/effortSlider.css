@@ -1,0 +1,62 @@
+.effort-slider {
+  --effort-low: #38bdf8;
+  --effort-mid: #6366f1;
+  --effort-high: #581c87;
+  --effort-glow: #a855f7;
+}
+
+/* Spans the whole track; the clip set in the component reveals it up to the thumb. */
+.effort-slider-fill {
+  background: linear-gradient(to right, var(--effort-low), var(--effort-mid), var(--effort-high));
+}
+
+.effort-slider-thumb {
+  border: 3px solid currentColor;
+  background: white;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 25%);
+}
+
+.effort-slider-thumb[data-top] {
+  box-shadow: 0 0 8px 1px color-mix(in srgb, var(--effort-glow) 70%, transparent);
+}
+
+.effort-slider > input:focus-visible ~ * .effort-slider-thumb {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+/* Both play three times and stop: an endless animation would keep the GPU busy. */
+.effort-slider-sheen {
+  background: linear-gradient(to right, transparent, rgb(255 255 255 / 80%), transparent);
+  transform: translateX(-100%);
+  animation: effort-slider-sheen 800ms ease-in-out 3;
+}
+
+.effort-slider-burst {
+  background: var(--effort-glow);
+  animation: effort-slider-burst 800ms ease-out 3 both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .effort-slider-sheen,
+  .effort-slider-burst {
+    display: none;
+  }
+}
+
+@keyframes effort-slider-sheen {
+  to {
+    transform: translateX(200%);
+  }
+}
+
+@keyframes effort-slider-burst {
+  from {
+    transform: scale(1);
+    opacity: 0.8;
+  }
+  to {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
