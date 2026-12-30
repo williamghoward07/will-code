@@ -70,7 +70,22 @@ export function EffortSlider(props: {
           />
         }
       >
-        <span data-composer-control-label>{label}</span>
+        {/* Every level is laid out in one cell, so the button keeps the widest one's width. */}
+        <span className="grid justify-items-center">
+          {choices.map((choice) => (
+            <span
+              key={choice.id}
+              aria-hidden="true"
+              data-composer-control-label
+              className="invisible col-start-1 row-start-1"
+            >
+              {choice.label}
+            </span>
+          ))}
+          <span data-composer-control-label className="col-start-1 row-start-1">
+            {label}
+          </span>
+        </span>
       </PopoverTrigger>
       <PopoverPopup
         side="top"

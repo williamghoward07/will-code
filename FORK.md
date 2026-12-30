@@ -150,7 +150,7 @@ For each feature, record:
 
 ### Effort slider
 
-- **What it does:** the effort level, such as "High", is its own button to the right of the model name in the message box. Clicking it opens a slider over the levels, lowest to highest. The model menu keeps its full list. The button always shows the level as a word, whatever the Appearance setting says. It is hidden for models with fewer than two levels and when several models are picked.
+- **What it does:** the effort level, such as "High", is its own button to the left of the model name in the message box. It keeps the width of the longest level, so nothing moves while sliding. Clicking it opens a slider over the levels, lowest to highest. The model menu keeps its full list. The button always shows the level as a word, whatever the Appearance setting says. It is hidden for models with fewer than two levels and when several models are picked.
 - **Our files:** `apps/web/src/custom/effortSlider/`
 - **Upstream files it edits:** `apps/web/src/components/chat/ComposerControlsBar.tsx`, `apps/web/src/components/chat/ComposerModelEffort.tsx`, `apps/web/src/components/chat/restingComposerControlsMeasurement.ts`
 - **How to check it works:** click the level beside the model name and drag the slider. The word changes, and the model menu's list ticks the same level.

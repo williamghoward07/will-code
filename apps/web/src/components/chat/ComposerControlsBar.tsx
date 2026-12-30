@@ -278,7 +278,6 @@ export function ComposerControlsBar(props: {
     </ComposerControl>
   ) : (
     <>
-      {composerModelPicker}
       {/* FORK: effort slider */}
       {showEffortSlider && traitsInput ? (
         <EffortSlider
@@ -288,6 +287,7 @@ export function ComposerControlsBar(props: {
           disabled={providerCatalogPending || isSendBusy}
         />
       ) : null}
+      {composerModelPicker}
 
       <>
         {restingBlockDefs.map((def, index) => {
