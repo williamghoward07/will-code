@@ -89,7 +89,7 @@ export function describeComposerEffort(
   effortDisplay: EffortDisplay,
   size: ComposerControlSize,
   resolve: MessageResolver = mSource,
-  // FORK: the effort slider beside the trigger names the level instead.
+  // FORK: the effort slider beside the trigger names the level and Ultracode instead.
   levelShownInSlider = false,
 ): { suffix: ReactNode; detail: string | null } {
   if (!traits) return { suffix: null, detail: null };
@@ -149,7 +149,8 @@ export function describeComposerEffort(
       modelSelection,
       traits.reportedModelSelection,
     );
-  if (!word && !glyph && !display.speedIcon && !display.ultracode && !contextWindow)
+  const showUltracode = display.ultracode && !levelShownInSlider;
+  if (!word && !glyph && !display.speedIcon && !showUltracode && !contextWindow)
     return { suffix: null, detail: display.label };
   return {
     detail: display.label,
@@ -169,7 +170,7 @@ export function describeComposerEffort(
           <EffortGlyph count={glyph.count} filled={glyph.filled} size={size} />
         ) : null}
         {display.speedIcon ? <FastBolt ultra={display.speedIcon === "ultrafast"} /> : null}
-        {display.ultracode ? (
+        {showUltracode ? (
           <WorkflowIcon aria-hidden="true" data-composer-control-icon className="size-3" />
         ) : null}
         {contextWindow ? (

@@ -38,6 +38,7 @@ const models: ReadonlyArray<ServerProviderModel> = [
           ],
           promptInjectedValues: ["ultrathink"],
         },
+        { id: "ultracode", label: "Ultracode", type: "boolean" },
       ],
     }),
   },
@@ -71,6 +72,7 @@ it("changes the effort level from the slider and leaves the word off the model b
   const slider = page.getByRole("slider", { name: "Reasoning" });
   await expect.element(slider).toHaveAttribute("aria-valuetext", "Medium");
   await userEvent.tab();
+  await userEvent.tab();
   await expect.element(slider).toHaveFocus();
   await userEvent.keyboard("{ArrowRight}{ArrowRight}");
   await expect.element(slider).toHaveAttribute("aria-valuetext", "Extra High");
@@ -81,4 +83,15 @@ it("changes the effort level from the slider and leaves the word off the model b
   // Ultrathink is typed, not picked, so the top of the slider is Max.
   await userEvent.keyboard("{End}");
   await expect.element(slider).toHaveAttribute("aria-valuetext", "Max");
+});
+
+it("turns Ultracode on and off without marking the model button", async () => {
+  await using screen = await render(<Harness />, { router: false }); // no routes involved
+  const button = screen.getByRole("button", { name: "Ultracode" });
+  await expect.element(button).toHaveAttribute("aria-pressed", "false");
+  await userEvent.click(button);
+  await expect.element(button).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByTestId("suffix").element().querySelector("svg")).toBeNull();
+  await userEvent.click(button);
+  await expect.element(button).toHaveAttribute("aria-pressed", "false");
 });

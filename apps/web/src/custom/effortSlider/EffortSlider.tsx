@@ -2,13 +2,16 @@ import {
   isReasoningSelect,
   selectableProviderOptionChoices,
 } from "@t3tools/client-runtime/model-traits";
+import { WorkflowIcon } from "lucide-react";
 import type { CSSProperties } from "react";
 
+import { ComposerControl } from "~/components/chat/ComposerControl";
 import {
   getTraitsSectionVisibility,
   type TraitsSelectionInput,
   useTraitsSelection,
 } from "~/components/chat/TraitsPicker";
+import { cn } from "~/lib/utils";
 
 /** The levels a slider can cover, or null when the model has fewer than two to choose from. */
 function sliderLevels(visibility: ReturnType<typeof getTraitsSectionVisibility>) {
@@ -42,11 +45,26 @@ export function EffortSlider(props: { traits: TraitsSelectionInput; disabled: bo
       );
   const label = ultrathink ? "Ultrathink" : (traits.currentLabel(descriptor) ?? descriptor.label);
   const ratio = index / last;
+  const ultracode = traits.booleanDescriptors.find((option) => option.id === "ultracode");
+  const ultracodeOn = ultracode?.currentValue === true;
   return (
     <div
       data-effort-slider
       className="flex shrink-0 items-center gap-2 px-1.5 text-muted-foreground text-xs"
     >
+      {ultracode ? (
+        <ComposerControl
+          size="xs"
+          aria-label={ultracode.label}
+          aria-pressed={ultracodeOn}
+          className="aria-pressed:bg-primary/15 aria-pressed:text-primary aria-pressed:hover:bg-primary/25 dark:aria-pressed:text-primary"
+          disabled={props.disabled}
+          onClick={() => traits.changeBoolean(ultracode.id, !ultracodeOn)}
+        >
+          <WorkflowIcon aria-hidden="true" />
+          <span className="@max-[560px]/composer-surface:hidden">{ultracode.label}</span>
+        </ComposerControl>
+      ) : null}
       {/* Every level is laid out in one cell, so the label keeps the widest one's width. */}
       <span
         aria-hidden="true"
@@ -59,29 +77,47 @@ export function EffortSlider(props: { traits: TraitsSelectionInput; disabled: bo
         ))}
         <span className="col-start-1 row-start-1">{label}</span>
       </span>
-      <input
-        type="range"
-        className="settings-slider w-24 @max-[480px]/composer-surface:w-16 disabled:cursor-not-allowed disabled:opacity-64"
-        aria-label={descriptor.label}
-        aria-valuetext={label}
-        min={0}
-        max={last}
-        step={1}
-        value={index}
-        disabled={props.disabled || locked}
-        style={
-          {
-            "--settings-slider-progress": `${ratio * 100}%`,
-            "--settings-slider-fill-offset": `${0.5 - ratio}rem`,
-          } as CSSProperties
-        }
-        // A focused slider would swallow typing; without focus, keys go to the message box.
-        onPointerUp={(event) => event.currentTarget.blur()}
-        onChange={(event) => {
-          const next = choices[event.currentTarget.valueAsNumber];
-          if (next) traits.changeSelect(descriptor, next.id);
-        }}
-      />
+      <div className="relative w-24 @max-[480px]/composer-surface:w-16">
+        <input
+          type="range"
+          className="settings-slider block w-full disabled:cursor-not-allowed disabled:opacity-64"
+          aria-label={descriptor.label}
+          aria-valuetext={label}
+          min={0}
+          max={last}
+          step={1}
+          value={index}
+          disabled={props.disabled || locked}
+          style={
+            {
+              "--settings-slider-progress": `${ratio * 100}%`,
+              "--settings-slider-fill-offset": `${0.5 - ratio}rem`,
+            } as CSSProperties
+          }
+          // A focused slider would swallow typing; without focus, keys go to the message box.
+          onPointerUp={(event) => event.currentTarget.blur()}
+          onChange={(event) => {
+            const next = choices[event.currentTarget.valueAsNumber];
+            if (next) traits.changeSelect(descriptor, next.id);
+          }}
+        />
+        {/* Inset so each dot's center matches where the thumb stops. */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-1.5 inset-y-0 flex items-center justify-between"
+        >
+          {choices.map((choice, position) => (
+            <span
+              key={choice.id}
+              className={cn(
+                "size-1 rounded-full",
+                position < index ? "bg-primary-foreground" : "bg-muted-foreground",
+                position === index && "invisible",
+              )}
+            />
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
