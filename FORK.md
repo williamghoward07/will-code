@@ -90,15 +90,18 @@ The installed app updates itself, so the fork can fall behind it. If the interfa
 
 ## Upstream files we edit
 
-| File                                                   | Our edit                                                            |
-| ------------------------------------------------------ | ------------------------------------------------------------------- |
-| `AGENTS.md`                                            | One line at the end that points to this file                        |
-| `README.md`                                            | A note at the top saying this is a fork                             |
-| `apps/web/src/components/sidebar/SidebarChrome.tsx`    | Imports and shows the sidebar label and the board button            |
-| `apps/web/src/components/Sidebar.tsx`                  | Imports and shows the burn summary and the spaces row at the top    |
-| `apps/web/src/components/sidebar/SidebarThreadRow.tsx` | Imports the burn panel and shows it under both row layouts          |
-| `apps/web/src/components/AppSidebarLayout.tsx`         | Imports and mounts the board and its shortcut                       |
-| `apps/web/src/components/ChatView.tsx`                 | Adds the shared folder warning to the notices above the message box |
+| File                                                                 | Our edit                                                              |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `AGENTS.md`                                                          | One line at the end that points to this file                          |
+| `README.md`                                                          | A note at the top saying this is a fork                               |
+| `apps/web/src/components/sidebar/SidebarChrome.tsx`                  | Imports and shows the sidebar label and the board button              |
+| `apps/web/src/components/Sidebar.tsx`                                | Imports and shows the burn summary and the spaces row at the top      |
+| `apps/web/src/components/sidebar/SidebarThreadRow.tsx`               | Imports the burn panel and shows it under both row layouts            |
+| `apps/web/src/components/AppSidebarLayout.tsx`                       | Imports and mounts the board and its shortcut                         |
+| `apps/web/src/components/ChatView.tsx`                               | Adds the shared folder warning to the notices above the message box   |
+| `apps/web/src/components/chat/ComposerControlsBar.tsx`               | Shows the effort slider beside the model name                         |
+| `apps/web/src/components/chat/ComposerModelEffort.tsx`               | Leaves the effort level off the model button when the slider shows it |
+| `apps/web/src/components/chat/restingComposerControlsMeasurement.ts` | Counts the slider button in the width of the message box controls     |
 
 ## Features
 
@@ -144,3 +147,10 @@ For each feature, record:
 - **Our files:** `apps/web/src/custom/spaces/`, `apps/web/src/custom/SidebarTopRow.tsx`
 - **Upstream files it edits:** `apps/web/src/components/Sidebar.tsx`
 - **How to check it works:** make a space with one project. Only its chats show. Switch to "All projects" and back, then edit and delete it.
+
+### Effort slider
+
+- **What it does:** the effort level, such as "High", is its own button to the right of the model name in the message box. Clicking it opens a slider over the levels, lowest to highest. The model menu keeps its full list. The button always shows the level as a word, whatever the Appearance setting says. It is hidden for models with fewer than two levels and when several models are picked.
+- **Our files:** `apps/web/src/custom/effortSlider/`
+- **Upstream files it edits:** `apps/web/src/components/chat/ComposerControlsBar.tsx`, `apps/web/src/components/chat/ComposerModelEffort.tsx`, `apps/web/src/components/chat/restingComposerControlsMeasurement.ts`
+- **How to check it works:** click the level beside the model name and drag the slider. The word changes, and the model menu's list ticks the same level.
