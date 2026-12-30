@@ -278,7 +278,7 @@ describe("buildProjectGroups", () => {
     expect(resolveGroupDefaultProject(archivedTool, all, settings("separate")).id).toBe("old-tool");
   });
 
-  it("keeps a fork apart from its upstream checkout and labels it by its own remote", () => {
+  it("keeps a fork apart from its upstream checkout and labels it by its own remote, without the owner", () => {
     const fork = makeProject("fork", "/work/t3code-fork", {
       repositoryIdentity: {
         ...repositoryIdentity,
@@ -299,7 +299,7 @@ describe("buildProjectGroups", () => {
       "github.com/julius/t3code-fork",
     ]);
     expect(groups[1]?.members.map((member) => member.project.id)).toEqual(["fork", "fork-2"]);
-    expect(groups[1]?.label).toBe("julius/t3code-fork");
+    expect(groups[1]?.label).toBe("t3code-fork");
   });
 
   it("applies a physical-project override without dropping its siblings", () => {

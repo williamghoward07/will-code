@@ -90,18 +90,21 @@ The installed app updates itself, so the fork can fall behind it. If the interfa
 
 ## Upstream files we edit
 
-| File                                                                 | Our edit                                                              |
-| -------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `AGENTS.md`                                                          | One line at the end that points to this file                          |
-| `README.md`                                                          | A note at the top saying this is a fork                               |
-| `apps/web/src/components/sidebar/SidebarChrome.tsx`                  | Imports and shows the sidebar label and the board button              |
-| `apps/web/src/components/Sidebar.tsx`                                | Imports and shows the burn summary and the spaces row at the top      |
-| `apps/web/src/components/sidebar/SidebarThreadRow.tsx`               | Imports the burn panel and shows it under both row layouts            |
-| `apps/web/src/components/AppSidebarLayout.tsx`                       | Imports and mounts the board and its shortcut                         |
-| `apps/web/src/components/ChatView.tsx`                               | Adds the shared folder warning to the notices above the message box   |
-| `apps/web/src/components/chat/ComposerControlsBar.tsx`               | Shows the effort slider beside the model name                         |
-| `apps/web/src/components/chat/ComposerModelEffort.tsx`               | Leaves the effort level off the model button when the slider shows it |
-| `apps/web/src/components/chat/restingComposerControlsMeasurement.ts` | Counts the slider in the width of the message box controls            |
+| File                                                                  | Our edit                                                                 |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `AGENTS.md`                                                           | One line at the end that points to this file                             |
+| `README.md`                                                           | A note at the top saying this is a fork                                  |
+| `apps/web/src/components/sidebar/SidebarChrome.tsx`                   | Imports and shows the sidebar label and the board button                 |
+| `apps/web/src/components/Sidebar.tsx`                                 | Imports and shows the burn summary and the spaces row at the top         |
+| `apps/web/src/components/sidebar/SidebarThreadRow.tsx`                | Imports the burn panel and shows it under both row layouts               |
+| `apps/web/src/components/AppSidebarLayout.tsx`                        | Imports and mounts the board and its shortcut                            |
+| `apps/web/src/components/ChatView.tsx`                                | Adds the shared folder warning to the notices above the message box      |
+| `apps/web/src/components/chat/ComposerControlsBar.tsx`                | Shows the effort slider beside the model name                            |
+| `apps/web/src/components/chat/ComposerModelEffort.tsx`                | Leaves the effort level off the model button when the slider shows it    |
+| `apps/web/src/components/chat/restingComposerControlsMeasurement.ts`  | Counts the slider in the width of the message box controls               |
+| `packages/client-runtime/src/state/projectGrouping.ts`                | Leaves the owner off the names of projects that are on several computers |
+| `packages/client-runtime/src/state/projectGrouping.test.ts`           | Expects those names without the owner                                    |
+| `apps/web/src/components/settings/ProjectSettingsPanel.logic.test.ts` | Expects those names without the owner                                    |
 
 ## Features
 
@@ -118,6 +121,13 @@ For each feature, record:
 - **Our files:** `apps/web/src/custom/ForkLabel.tsx`
 - **Upstream files it edits:** `apps/web/src/components/sidebar/SidebarChrome.tsx`
 - **How to check it works:** open the app with the sidebar showing. The label is beside the name, and isn't cut off when the sidebar is at its narrowest.
+
+### Short project names
+
+- **What it does:** a project that is on both computers shows as "muesli", not "williamghoward07/muesli", which was cut off before the part that matters. Two repositories with the same name and different owners look alike; rename one in its project settings.
+- **Our files:** none
+- **Upstream files it edits:** `packages/client-runtime/src/state/projectGrouping.ts`
+- **How to check it works:** connect both computers. No project in the sidebar starts with an owner's name.
 
 ### Token speed, step progress and usage receipts
 

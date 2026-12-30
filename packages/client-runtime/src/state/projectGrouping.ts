@@ -3,6 +3,7 @@ import {
   repositoryGroupingDisplayNameOf,
   repositoryGroupingKeyOf,
   type EnvironmentId,
+  type RepositoryIdentity,
   type ScopedProjectRef,
   type SidebarProjectGroupingMode,
 } from "@t3tools/contracts";
@@ -302,6 +303,11 @@ function singleGroupRenameTitle(
   return renamedTitles.length === 1 ? renamedTitles[0]! : null;
 }
 
+// FORK: leaves off the owner, which filled narrow rows and hid the repository's name.
+function shortRepositoryName(identity: RepositoryIdentity): string | undefined {
+  return repositoryGroupingDisplayNameOf(identity)?.split("/").at(-1);
+}
+
 export function deriveProjectGroupLabel(input: {
   readonly groupKey: string;
   readonly representative: Pick<EnvironmentProject, "title" | "repositoryIdentity">;
@@ -316,7 +322,7 @@ export function deriveProjectGroupLabel(input: {
   const sharedTitles = uniqueNonEmptyValues(input.members.map((member) => member.title));
   const sharedDisplayNames = uniqueNonEmptyValues(
     input.members.map((member) =>
-      member.repositoryIdentity ? repositoryGroupingDisplayNameOf(member.repositoryIdentity) : null,
+      member.repositoryIdentity ? shortRepositoryName(member.repositoryIdentity) : null,
     ),
   );
   const sharedRepositoryNames = uniqueNonEmptyValues(
@@ -347,7 +353,7 @@ export function deriveProjectGroupLabel(input: {
     input.groupKey === repositoryGroupingKeyOf(representativeIdentity)
   ) {
     return (
-      repositoryGroupingDisplayNameOf(representativeIdentity) ??
+      shortRepositoryName(representativeIdentity) ??
       representativeIdentity.name ??
       input.representative.title
     );
